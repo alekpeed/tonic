@@ -70,6 +70,20 @@ class ModuleIntroKindTest {
         assertEquals(IntroKind.MIXED_MODE, introKindFor(SkillIds.M10_MIXED_MODE, allSeen))
     }
 
+    /** Rhythm has no pitch to sing, and that screen appears once ever - spending it here would lose it. */
+    @Test
+    fun `the singing explanation never comes up on a rhythm node`() {
+        val singing = AppSettings(sungResponseEnabled = true, sungResponseIntroSeen = false)
+        assertEquals(
+            IntroKind.NONE,
+            introKindFor(SkillIds.M3_BEAT_FIND, singing, alreadyShown = setOf(IntroKind.RHYTHM_TAP)),
+        )
+        assertEquals(
+            IntroKind.SUNG,
+            introKindFor(SkillIds.M2_DEG_SET_1, singing, alreadyShown = setOf(IntroKind.M2)),
+        )
+    }
+
     /** Within one visit, an already-shown screen is not re-offered — that is `alreadyShown`'s only job. */
     @Test
     fun `a module already entered this visit calls for nothing further`() {

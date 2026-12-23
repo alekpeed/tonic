@@ -359,7 +359,14 @@ class PracticeLoopEngine
          * immediately would be exactly wrong. Persists resume state so a process death here is recoverable.
          */
         private suspend fun interrupt(reason: InterruptionReason) {
-            if (_state.value.isPaused || _state.value.isFinished) return
+            if (_state.value.isPaused) {
+                // Already stopped, but a later reason can still change how it restarts. Leaving the app to
+                // answer a call is not the same as the call alone: getting focus back must not then play
+                // the next item, and score it, with nobody looking.
+                if (reason != InterruptionReason.TRANSIENT_FOCUS_LOSS) pausedByTransientLoss = false
+                return
+            }
+            if (_state.value.isFinished) return
             pausedByTransientLoss = reason == InterruptionReason.TRANSIENT_FOCUS_LOSS
             discardPending()
             persistResumeState()
@@ -491,14 +498,18 @@ class PracticeLoopEngine
          *   here, once.
          * @param calibrationOffsetMs the learner's constant for the route they are on (§4.3). Positive
          *   means they tap late.
+         * @param itemSeed the item these taps were played for. Taps arrive when a clock runs out rather
+         *   than when a button is pressed, so they can be late; ones for an item that has gone are dropped.
          */
         suspend fun submitTaps(
             tapTimesMs: List<Double>,
             calibrationOffsetMs: Double,
             latencyMs: Long = 0,
             autoAdvance: Boolean = true,
+            itemSeed: Long? = null,
         ) = loopMutex.withLock {
             val current = pending ?: return@withLock
+            if (itemSeed != null && itemSeed != current.item.seed) return@withLock
             val item = current.item
             require(item is Item.RhythmItem && item.question is RhythmQuestion.TapItBack) {
                 "submitTaps is for production rhythm items; ${item::class.simpleName} is answered with a label"
@@ -634,16 +645,24 @@ class PracticeLoopEngine
             }
 
         /**
-         * Plays the unanswered item on screen from its beginning, for a learner returning to it from the
-         * help screen. Returns whether there was one.
+         * Plays the item seeded [itemSeed] from its beginning, if it is still on screen and unanswered.
+         * Returns whether it did.
          *
-         * Not counted as a replay, for [releaseHeldPlayback]'s reason: opening the help is not asking to
-         * hear the question again.
+         * Asked for by seed because the caller runs a clock alongside the audio. The loop may have moved on
+         * while this waited its turn, and restarting whatever it holds now would leave the caller timing
+         * one item over the sound of another.
+         *
+         * @param isReplay whether the learner asked to hear it again. Coming back from the help screen is
+         *   not that, and must not inflate [Attempt.replayCount].
          */
-        suspend fun restartPlayback(): Boolean =
+        suspend fun restartPlayback(
+            itemSeed: Long,
+            isReplay: Boolean,
+        ): Boolean =
             loopMutex.withLock {
-                val current = pending ?: return@withLock false
+                val current = pending?.takeIf { it.item.seed == itemSeed } ?: return@withLock false
                 if (pendingAnswered) return@withLock false
+                if (isReplay) replayCountForCurrent++
                 audioPlayer.play(current.buffer)
                 true
             }

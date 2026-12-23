@@ -101,6 +101,9 @@ class PracticeViewModel
         /** When the backing's pattern began, on the same clock. Null until the backing starts. */
         private var tapOriginUptimeMs: Long? = null
 
+        /** The correction for the output the tap window opened on. Plugging in as it closes must not swap it. */
+        private var tapCalibrationMs = 0.0
+
         private var phaseJob: Job? = null
         private var skipNoticeJob: Job? = null
         private var timeTickerJob: Job? = null
@@ -279,6 +282,9 @@ class PracticeViewModel
                         },
                 )
             }
+            // Reading the states took a moment, and the reason may have gone in it. Nothing else would
+            // notice: the change arrived while there was no block to lift.
+            if (blockReason() == null) onGateChanged()
         }
 
         /**
@@ -430,6 +436,12 @@ class PracticeViewModel
             _uiState.update { it.copy(resumableSession = null, isLoading = true) }
             viewModelScope.launch {
                 session.id?.let { sessionRepository.complete(it, session.completedItemCount, clock.now()) }
+                // And any older one behind it. Listening instead of tapping leaves the tapping session
+                // saved, so a track can hold two, and starting fresh declines them all.
+                while (true) {
+                    val older = sessionRepository.findResumable(track) ?: break
+                    sessionRepository.complete(older.id ?: break, older.completedItemCount, clock.now())
+                }
                 beginUnlessBlocked()
             }
         }
@@ -509,7 +521,7 @@ class PracticeViewModel
                     // The playback captions started with the (silent) item; the learner is only now
                     // hearing it, so they restart from zero or they narrate the wrong moment.
                     _uiState.value.item?.let(::runPlaybackPhaseTimer)
-                } else if (item is Item.RhythmItem && engine.restartPlayback()) {
+                } else if (item is Item.RhythmItem && engine.restartPlayback(item.seed, isReplay = false)) {
                     // Opening the help stopped this item where it stood, and a rhythm cannot be answered
                     // from the middle. Back to its beginning.
                     runRhythmPhaseTimer(item)
@@ -835,6 +847,7 @@ class PracticeViewModel
         private suspend fun runTapWindow(item: Item.RhythmItem) {
             val backing = RhythmRenderer.renderBacking(item)
             _uiState.update { it.copy(phase = PlaybackPhase.AWAITING_ANSWER, inputEnabled = true) }
+            tapCalibrationMs = calibrationOffsetMs()
             val startedAtUptimeMs = android.os.SystemClock.uptimeMillis()
             val handle = audioPlayer.play(backing.buffer)
             tapOriginUptimeMs = startedAtUptimeMs + backing.countInDurationMs.roundToLong()
@@ -846,7 +859,7 @@ class PracticeViewModel
             // advancing, and whether the advance survived would depend on where the suspension
             // happened to be. Every other answer path in this class launches separately for the same
             // reason; this one is the only one that reaches submission from the phase timer at all.
-            viewModelScope.launch { submitTaps() }
+            viewModelScope.launch { submitTaps(item) }
         }
 
         /**
@@ -862,16 +875,17 @@ class PracticeViewModel
          * measured from the same instant, so the constant holds that latency as well as the learner's own
          * lag (docs/40-PHASE-4-SPEC.md §7.6).
          */
-        private suspend fun submitTaps() {
+        private suspend fun submitTaps(item: Item.RhythmItem) {
             val origin = tapOriginUptimeMs ?: return
             val relative = taps.map { (it - origin).toDouble() }
-            val item = _uiState.value.item ?: return
+            if (_uiState.value.item?.seed != item.seed) return
             _uiState.update { it.copy(inputEnabled = false, isAnswered = true) }
 
             engine.submitTaps(
                 tapTimesMs = relative,
-                calibrationOffsetMs = calibrationOffsetMs(),
+                calibrationOffsetMs = tapCalibrationMs,
                 autoAdvance = false,
+                itemSeed = item.seed,
             )
             val feedback = feedbackFor(item) ?: return
             _uiState.update {
@@ -1223,11 +1237,13 @@ class PracticeViewModel
                 return
             }
             if (state.isAnswered) return
-            val startsOver = isTapped(item) || state.phase != PlaybackPhase.AWAITING_ANSWER
-            if (startsOver) phaseJob?.cancel()
+            if (!isTapped(item) && state.phase == PlaybackPhase.AWAITING_ANSWER) {
+                viewModelScope.launch { engine.replay() }
+                return
+            }
+            phaseJob?.cancel()
             viewModelScope.launch {
-                engine.replay()
-                if (startsOver) runRhythmPhaseTimer(item)
+                if (engine.restartPlayback(item.seed, isReplay = true)) runRhythmPhaseTimer(item)
             }
         }
 
@@ -1452,8 +1468,11 @@ internal fun introKindFor(
     // first be told how to answer it by voice. The module explanation wins; the sung one arrives at
     // the next item. [alreadyShown] is what sequences those two, since the module half no longer has
     // a persisted flag to fall through.
+    // Never on a rhythm node, which has no pitch to sing - and showing it there would spend its one
+    // appearance where it means nothing.
     val sungDue =
-        settings.sungResponseEnabled &&
+        PracticeTrack.of(skillId) == PracticeTrack.PITCH &&
+            settings.sungResponseEnabled &&
             !settings.sungResponseIntroSeen &&
             IntroKind.SUNG !in alreadyShown
     return if (sungDue) IntroKind.SUNG else IntroKind.NONE

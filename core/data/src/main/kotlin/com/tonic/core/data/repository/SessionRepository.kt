@@ -36,7 +36,7 @@ interface SessionRepository {
     suspend fun findResumable(track: PracticeTrack): Session?
 
     /**
-     * Discards every resumable session, one per track at most: clears its `resumeStateJson` and
+     * Discards every resumable session, on both tracks: clears its `resumeStateJson` and
      * closes the row, so [findResumable] stops offering it. Returns true if something was discarded.
      *
      * Deliberately closes rather than deletes the row: recorded attempts reference the session, and

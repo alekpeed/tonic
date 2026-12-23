@@ -109,6 +109,22 @@ class AnsweredItemTest {
     }
 
     @Test
+    fun `restarting an item that has already gone leaves the new one alone`() {
+        val fixture = Fixture()
+        runBlocking {
+            fixture.start()
+            val first = assertNotNull(fixture.seed)
+            assertTrue(fixture.engine.restartPlayback(first, isReplay = true))
+            fixture.engine.abandonCurrentItem()
+            val played = fixture.audioPlayer.playedBuffers.size
+
+            assertEquals(false, fixture.engine.restartPlayback(first, isReplay = true))
+            assertEquals(played, fixture.audioPlayer.playedBuffers.size)
+        }
+        fixture.engine.close()
+    }
+
+    @Test
     fun `a question withheld behind an explanation is not played once it has been discarded`() {
         val fixture = Fixture()
         runBlocking {

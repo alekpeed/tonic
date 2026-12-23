@@ -166,6 +166,25 @@ class InterruptionHandlingTest {
         }
 
     @Test
+    fun `leaving the app during a call cancels the automatic restore`() =
+        runBlocking {
+            // Answer the call, hang up, go somewhere else: focus comes back, and the learner has not.
+            val fixture = Fixture()
+            fixture.startSession()
+            fixture.audioInterruptions.emit(AudioInterruptionEvent.TransientLoss)
+            fixture.awaitPaused()
+            val played = fixture.audioPlayer.playedBuffers.size
+
+            fixture.engine.pauseForOutputRoute()
+            fixture.audioInterruptions.emit(AudioInterruptionEvent.FocusRegained)
+            kotlinx.coroutines.delay(200)
+
+            assertTrue(fixture.engine.state.value.isPaused, "only the learner can restart it now")
+            assertEquals(played, fixture.audioPlayer.playedBuffers.size)
+            fixture.engine.close()
+        }
+
+    @Test
     fun `regaining focus after a permanent loss does NOT auto-restore - only a transient loss does`() =
         runBlocking {
             val fixture = Fixture()
