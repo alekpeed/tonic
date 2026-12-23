@@ -131,13 +131,12 @@ public object DebugMasterySeeder {
             DifficultyAxis.Scope.MODE_ID -> modeIdAttempts(skillId, sessionId, startAt)
             DifficultyAxis.Scope.PREDICTION -> predictionAttempts(skillId, sessionId, startAt)
 
-            // Rhythm nodes are registered as of Stage 4.4, but there is nothing to seed them *to*:
-            // their mastery criteria are still open (see SkillStateReducer's RHYTHM branch), so no run
-            // of attempts can be said to master one. Kept as a loud failure rather than an empty list,
-            // because an empty list would silently seed a rhythm node as mastered on no evidence -
-            // the one thing a debug seeder must not do.
+            // Not built, because nothing needs it: the jump tool stamps masteredStateFor, and the
+            // invariant this function exists to check is checked for rhythm by RhythmTrackMasteryTest,
+            // through the practice loop. A loud failure rather than an empty list, which would silently
+            // seed a rhythm node as mastered on no evidence.
             DifficultyAxis.Scope.RHYTHM ->
-                error("Debug seeding for rhythm nodes needs mastery criteria - docs/40-PHASE-4-SPEC.md §5.3")
+                error("No synthetic attempt log for rhythm nodes - see RhythmTrackMasteryTest")
         }
 
     /**
