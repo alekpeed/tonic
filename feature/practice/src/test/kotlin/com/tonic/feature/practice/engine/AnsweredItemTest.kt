@@ -30,7 +30,10 @@ class AnsweredItemTest {
                 Clock { Instant.EPOCH },
             )
 
-        val seed: Long? get() = engine.state.value.currentItem?.seed
+        val seed: Long?
+            get() =
+                engine.state.value.currentItem
+                    ?.seed
 
         suspend fun start(holdPlayback: Boolean = false) =
             engine.start(
