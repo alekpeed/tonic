@@ -34,7 +34,7 @@ IndexOutOfBoundsException UnsupportedOperationException NumberFormatException Cl
 NoSuchElementException ArithmeticException ConcurrentModificationException AssertionError Error
 """.split())
 
-ROOT = pathlib.Path("/home/user/tonic")
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 DECL = re.compile(r'^\s*(?:@\w+\s+)*(?:public |internal |private |abstract |sealed |open |data |value |enum |annotation |inner )*'
                   r'(?:class|interface|object|typealias)\s+(\w+)', re.M)
 TOPFUN = re.compile(r'^(?:public |internal |private )?(?:inline |suspend )*fun\s+(?:<[^>]*>\s+)?(\w+)\s*\(', re.M)
