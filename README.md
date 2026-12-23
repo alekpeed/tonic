@@ -142,7 +142,7 @@ What still requires a human with hardware:
   a listening pass over Phase 2's audio. See `docs/09-BUILD-PLAN.md`.
 - **Still outstanding:** real-device performance and frame-drop checks, TalkBack
   navigation, physical-interruption handling, and the task-viability questions in
-  `docs/21-HANDOFF.md` §4 — whether a learner can actually *perform* Phase 2's
+  `docs/09-BUILD-PLAN.md` — whether a learner can actually *perform* Phase 2's
   exercises, which hearing them does not establish.
 - **Phase 3 raises this sharply.** Microphone input cannot be tested on the JVM
   at all, so `docs/30-PHASE-3-SPEC.md` Stage 3.0 shifts the verification burden

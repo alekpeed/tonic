@@ -13,7 +13,7 @@ behavior arrived in is how its reasoning gets found.
 |---|---|---|
 | 1 | `M0` diagnostic, `M2` major diatonic | Built |
 | 2 | Minor, chromatic, audiation, export | Built |
-| 3 | Optional sung response | Built. Device measurements still owed — `21-HANDOFF.md` §3 |
+| 3 | Optional sung response | Built. Device measurements still owed — `30-PHASE-3-SPEC.md` §9 |
 | 4 | Rhythm (`M3`) | Built through compound meter, meter change and the independence check. Hardening and the device pass remain |
 | 5+ | Not started | See below |
 
@@ -26,8 +26,9 @@ What "built" does not cover:
   degree across `M12`'s silent gap, whether the ladder leaks the mode at `M10.MIXED_MODE`, whether
   twelve ladder positions are tappable, whether the leading-tone-free `i–iv–v–i` minor cadence
   establishes a key at every fade level.
-- **Phase 4 has had no device at all.** Output latency, calibration stability, the Bluetooth path and
-  whether the metronome sounds like something a person can play along with are all unmeasured.
+- **Phase 4 has had little device time.** The calibration run, metronome and tap surface were reported good
+  on one phone. Output latency, calibration stability, the Bluetooth path and every node past `M3.BEAT_DIV`
+  are untested — `21-HANDOFF.md` §5.
 
 ## Stage numbering
 

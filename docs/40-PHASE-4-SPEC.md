@@ -293,7 +293,7 @@ Rhythm is reachable, playable and scored. These parts of §7 are unbuilt, and no
 
 | Gap | Section | Consequence |
 |---|---|---|
-| Explanation and worked example for tapping | §7.1 | A learner meets the tap surface with no introduction. Calibration has one; recognition and production do not |
+| Worked example for rhythm | §7.1 | Each task shape is explained in words before it starts, but none plays an example first |
 | Visual pulse | §7.3 | No visual beat at low fade levels. Nothing is *wrong* — the failure §7.3 warns about is a pulse that outlives the audio, and there is no pulse — but the support it describes is absent |
 | Recognition-only path, written down | §7.5 | The recognition nodes do not form an independently traversable path: `M3.SUBDIV_RECOG` gates on `M3.BEAT_DIV`, which is tapped. Closing it means changing prerequisites, not adding nodes |
 
