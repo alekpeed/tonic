@@ -249,7 +249,7 @@ object M3ItemGenerator {
         // Capped by what the node actually teaches. `M3.BEAT_DIV_RECOG`'s alphabet is exactly `ta` and
         // `ta-di` - beat against division, which is the whole node - so a three-way choice does not
         // exist there, and inventing a third figure would change what the node teaches. Only nodes with
-        // a wider alphabet, like syncopation's four, ever reach three.
+        // a wider alphabet, like syncopation's three, ever reach three.
         //
         // A third choice cannot be made by varying a *different* beat either: the choices would then
         // agree at the beat they first diverge on, and two of them would carry the same label.
@@ -258,7 +258,17 @@ object M3ItemGenerator {
 
         // Never beat 0: the downbeat always sounds (see patternFor), so changing it would produce a
         // pattern the rest of the generator would not have made.
-        val candidateBeats = (1 until beats).shuffled(random)
+        //
+        // The figure is drawn first and a beat holding it second. Drawing a beat directly weights each
+        // figure by how much of the pattern it fills, and syncopation fills two beats however long the
+        // pattern is: at four bars its figures came up about twice in thirty items, against a mastery
+        // requirement of five each.
+        val beatsByFigure = (1 until beats).groupBy { RhythmFigure.signatureAt(answer, it) }
+        val candidateBeats =
+            beatsByFigure.keys
+                .sorted()
+                .shuffled(random)
+                .flatMap { figure -> beatsByFigure.getValue(figure).shuffled(random) }
         for (beat in candidateBeats) {
             val current = RhythmFigure.signatureAt(answer, beat)
             val alternatives =

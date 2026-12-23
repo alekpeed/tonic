@@ -99,6 +99,23 @@ class M3RecognitionItemTest {
     }
 
     @Test
+    fun `every figure a node declares is asked about often enough to master, at every length`() {
+        // Coverage needs five of each figure in a rolling thirty. The real bug was in both halves:
+        // syncopation declared a figure no item asked about, and at longer patterns the ones it did ask
+        // about were drowned out by plain beats.
+        for (skill in patternChoiceNodes) {
+            for (length in DifficultyAxis.PATTERN_LENGTH.levelRange) {
+                val axes = levels(DifficultyAxis.PATTERN_LENGTH to length, DifficultyAxis.RHYTHMIC_DENSITY to 3)
+                val asked = (1L..3_000L).groupingBy { generate(skill, axes, it).correctLabel }.eachCount()
+                for (figure in SkillGraph.activeFiguresFor(skill)) {
+                    val perThirty = (asked[figure] ?: 0) / 100.0
+                    assertTrue(perThirty >= 5.0, "$skill length $length asks for $figure $perThirty times in 30")
+                }
+            }
+        }
+    }
+
+    @Test
     fun `a recog node offers distinct patterns to choose between`() {
         // Two identical choices would have no right answer at all.
         for (skill in patternChoiceNodes) {
@@ -149,7 +166,7 @@ class M3RecognitionItemTest {
         //
         // But a node can only offer as many rhythms as it teaches. M3.SUBDIV_RECOG's alphabet is
         // exactly `ta` and `ta-ka-di-mi` - beat against subdivision, which is the whole node - so it
-        // stays at two however high the axis goes. Syncopation teaches four figures and does reach
+        // stays at two however high the axis goes. Syncopation teaches three figures and does reach
         // three. Inventing a third figure for a two-figure node would change what the node teaches.
         fun choices(
             skill: SkillId,

@@ -566,10 +566,12 @@ object SkillGraph {
             // Rests add the silent beat to the subdivision alphabet - a rest is a figure a learner can
             // genuinely mistake for a sounded one, which is why it is named rather than absent.
             SkillIds.M3_RESTS -> setOf("ta", "ta-ka-di-mi", RhythmFigure.SILENT)
-            // Syncopation's figure is the beat that sounds early: the "di" of the previous beat with
-            // nothing on the beat itself.
+            // Syncopation's sound arrives early: the beat before is `ta-di` and the beat itself is
+            // silent. A lone `di` was listed here too, but M3ItemGenerator never writes one - it always
+            // leaves the preceding beat sounding - so coverage waited for five answers no item could
+            // ask for, and the node could not be mastered.
             SkillIds.M3_SYNCOPATION_RECOG, SkillIds.M3_SYNCOPATION ->
-                setOf("ta", "ta-di", "di", RhythmFigure.SILENT)
+                setOf("ta", "ta-di", RhythmFigure.SILENT)
 
             // Compound's own three-part beat. `ta-ki-da` is the whole beat filled; `ta` is the beat
             // undivided, which still sounds the same in either meter and is what makes the contrast
