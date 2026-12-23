@@ -691,19 +691,28 @@ object SkillGraph {
     /** Null for the root node ([SkillIds.M2_DEG_SET_1], whose prerequisite is M0 placement or M1 exit). */
     fun prerequisiteFor(skillId: SkillId): SkillId? = node(skillId).prerequisite
 
-    /** The node immediately after [skillId] in mastery order, or null if it's [SkillIds.M2_FULL_DIATONIC]. */
+    /**
+     * The node immediately after [skillId] within its own module, or null if it is that module's last.
+     *
+     * Every module is named, and an id outside the graph has no successor. An earlier version ended in
+     * `else -> m2Nodes`, so any id it had not been told about looked itself up in a list it was not in,
+     * got index -1, and was handed `M2.DEG_SET_1` - mastering a rhythm node opened the first pitch node.
+     */
     fun successorOf(skillId: SkillId): SkillId? {
         // Within the node's own module: mastering the last M2 node does not roll into M10, which is
         // gated on M9 instead (docs/20-PHASE-2-SPEC.md §3).
         val chain =
             when (skillId) {
+                in m2Nodes.map { it.id } -> m2Nodes
+                in m3Nodes.map { it.id } -> m3Nodes
+                in m9Nodes.map { it.id } -> m9Nodes
                 in m10Nodes.map { it.id } -> m10Nodes
                 in m11Nodes.map { it.id } -> m11Nodes
                 in m12Nodes.map { it.id } -> m12Nodes
                 // MIXED_MODE is a leaf: it interleaves the chains rather than continuing either, so
-                // mastering it rolls into nothing.
-                SkillIds.M10_MIXED_MODE -> return null
-                else -> m2Nodes
+                // mastering it rolls into nothing. Independence checks and unknown ids have nothing
+                // after them either.
+                else -> return null
             }
         val index = chain.indexOfFirst { it.id == skillId }
         return chain.getOrNull(index + 1)?.id

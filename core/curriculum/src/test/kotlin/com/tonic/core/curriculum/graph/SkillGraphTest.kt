@@ -40,4 +40,17 @@ class SkillGraphTest {
         assertEquals(SkillIds.M2_FULL_DIATONIC, SkillGraph.successorOf(SkillIds.M2_DEG_SET_4))
         assertNull(SkillGraph.successorOf(SkillIds.M2_FULL_DIATONIC))
     }
+
+    @Test
+    fun `no node's successor is in another module`() {
+        // The real bug: rhythm and mode-identification ids fell through to M2's list, so mastering any
+        // of them handed back M2.DEG_SET_1.
+        for (node in SkillGraph.allNodes) {
+            val successor = SkillGraph.successorOf(node.id) ?: continue
+            assertEquals(node.id.moduleId, successor.moduleId, "${node.id} rolls into $successor")
+        }
+        assertEquals(SkillIds.M3_DOWNBEAT, SkillGraph.successorOf(SkillIds.M3_BEAT_FIND))
+        assertNull(SkillGraph.successorOf(SkillIds.M3_INDEPENDENCE_CHECK))
+        assertNull(SkillGraph.successorOf(SkillIds.M2_INDEPENDENCE_CHECK))
+    }
 }

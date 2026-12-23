@@ -771,11 +771,19 @@ class PracticeLoopEngine
             val successor = SkillGraph.successorOf(skillId) ?: return
             val successorState = skillStateRepository.observe(successor).first()
             if (successorState.masteryState == MasteryState.LOCKED) {
+                val scope = SkillGraph.scopeFor(successor)
+                val opened = SkillState.initial(successor, scope).copy(masteryState = MasteryState.AVAILABLE)
                 skillStateRepository.update(
-                    SkillState.initial(successor).copy(
-                        masteryState = MasteryState.AVAILABLE,
-                        axisLevels = reducedCadenceFade(state.axisLevels),
-                    ),
+                    when (scope) {
+                        DifficultyAxis.Scope.RECOGNITION, DifficultyAxis.Scope.PREDICTION ->
+                            opened.copy(axisLevels = reducedCadenceFade(state.axisLevels))
+
+                        // From the bottom. A rhythm node teaches a figure the learner has not met, and
+                        // METRONOME_FADE moves one level at a time (docs/40-PHASE-4-SPEC.md §3.2), so
+                        // opening it at the last node's fade would skip every level of support at once.
+                        // M9 has no axes to carry.
+                        DifficultyAxis.Scope.RHYTHM, DifficultyAxis.Scope.MODE_ID -> opened
+                    },
                 )
             }
         }
