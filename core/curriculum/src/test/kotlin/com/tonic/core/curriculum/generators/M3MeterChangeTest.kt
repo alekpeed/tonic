@@ -34,6 +34,19 @@ class M3MeterChangeTest {
     }
 
     @Test
+    fun `the meter changes from the very first item, not only once patterns get longer`() {
+        // At the bottom of PATTERN_LENGTH a pattern was one bar, which cannot change part-way, so the
+        // node opened with ordinary patterns and could be mastered without a single change.
+        for (length in DifficultyAxis.PATTERN_LENGTH.levelRange) {
+            val levels = axes() + (DifficultyAxis.PATTERN_LENGTH to length)
+            for (seed in 1L..20L) {
+                val item = M3ItemGenerator.generate(SkillIds.M3_METER_CHANGE, levels, seed)
+                assertNotNull(item.pattern.changesTo, "length $length seed $seed never changed meter")
+            }
+        }
+    }
+
+    @Test
     fun `the metronome's downbeats move with the change`() {
         // The whole skill. If the accents kept falling on the original bar length the learner would
         // be told the bar had not changed while the rhythm said it had.

@@ -57,6 +57,56 @@ class M3CompoundAndDownbeatTest {
     }
 
     @Test
+    fun `the answer can be worked out from what is heard, at every length`() {
+        // Works the answer out the way a listener would, from the onsets alone: the sound left to ring
+        // the longest is "one". It used to be undecidable - in three-beat bars the off-beat sound
+        // landed on a beat and could make the bar uniform, one bar never came round to compare, and
+        // nothing about the figure said which of its beats came first.
+        for (length in DifficultyAxis.PATTERN_LENGTH.levelRange) {
+            for (seed in 1L..200L) {
+                val item = M3ItemGenerator.generate(SkillIds.M3_DOWNBEAT, axes(length = length), seed)
+                val at = "length $length seed $seed"
+                assertTrue(item.pattern.bars >= 2, "$at: the bar must come round to be found")
+                assertEquals(0, item.pattern.onsetTicks.first(), "$at: beat one of the audio must be audible")
+
+                val perBar = item.meter.ticksPerBar
+                val bar = item.pattern.onsetTicks.filter { it < perBar }
+                val spaces = bar.zip(bar.drop(1) + (bar.first() + perBar)) { from, to -> to - from }
+                val longest = spaces.max()
+                assertEquals(1, spaces.count { it == longest }, "$at: two sounds tie for one: $bar")
+
+                val heardAsOne = bar[spaces.indexOf(longest)]
+                val question = item.question as RhythmQuestion.WhichBeatIsOne
+                assertEquals(0, heardAsOne % Meter.TICKS_PER_BEAT, "$at: one must fall on a beat")
+                assertEquals(question.downbeatPosition, heardAsOne / Meter.TICKS_PER_BEAT + 1, at)
+            }
+        }
+    }
+
+    @Test
+    fun `the metronome under a downbeat item says nothing about the bar`() {
+        // At L2 it clicked bar starts of a pattern that had been shifted off them, so the clicks named
+        // the wrong beat. Any click pattern that is not simply every beat is a statement about the bar.
+        for (fade in DifficultyAxis.METRONOME_FADE.levelRange) {
+            for (seed in 1L..20L) {
+                val item =
+                    M3ItemGenerator.generate(
+                        SkillIds.M3_DOWNBEAT,
+                        axes() + (DifficultyAxis.METRONOME_FADE to fade),
+                        seed,
+                    )
+                val beats = (0 until item.pattern.totalTicks step Meter.TICKS_PER_BEAT).toList()
+                val clicked =
+                    item.metronomePlan.underPattern
+                        .map { it.tick }
+                        .filter { it % Meter.TICKS_PER_BEAT == 0 }
+                assertEquals(if (fade < 4) beats else emptyList(), clicked, "fade $fade seed $seed")
+                assertTrue(item.metronomePlan.countIn.size <= 2, "fade $fade counts in enough to imply a bar")
+            }
+        }
+    }
+
+    @Test
     fun `a downbeat item is not always answered with the first beat`() {
         // A node whose answer is never anything but 1 teaches "always press 1". The rotation is drawn
         // from the seed and is sometimes zero, which is a real case rather than one to exclude.

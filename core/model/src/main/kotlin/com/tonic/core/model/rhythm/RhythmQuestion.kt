@@ -98,18 +98,32 @@ public sealed interface RhythmQuestion {
      * The metronome must not accent the downbeat on these items. The accent is the answer.
      *
      * @property beatsHeard how many beats the learner is offered to choose between.
-     * @property downbeatPosition which of them was "one", one-based.
+     * @property downbeatPosition which of them was "one", one-based — the first time it came round.
+     * @property beatsPerBar how often it comes round again.
      */
     public data class WhichBeatIsOne(
         public val beatsHeard: Int,
         public val downbeatPosition: Int,
+        public val beatsPerBar: Int = beatsHeard,
     ) : RhythmQuestion {
         init {
             require(beatsHeard >= 2) { "A choice needs at least two beats, was $beatsHeard" }
             require(downbeatPosition in 1..beatsHeard) {
                 "The downbeat must be one of the beats heard: $downbeatPosition of $beatsHeard"
             }
+            require(downbeatPosition <= beatsPerBar) {
+                "\"One\" first comes round within a bar: $downbeatPosition of $beatsPerBar"
+            }
         }
+
+        /**
+         * The answer picking the beat at [position] gives — its place within the bar.
+         *
+         * Over two bars of four, a "one" on the third beat is also on the seventh, and a learner who
+         * picks the seventh is right. Folding both onto one label scores them alike and logs them
+         * alike, instead of marking a correctly heard downbeat wrong for being the later one.
+         */
+        public fun answerAt(position: Int): String = ((position - 1) % beatsPerBar + 1).toString()
 
         /**
          * Positions, not figures — and this is the one place a position label is the honest one.

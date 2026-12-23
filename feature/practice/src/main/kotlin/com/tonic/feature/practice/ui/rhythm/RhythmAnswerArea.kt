@@ -97,8 +97,9 @@ internal fun RhythmAnswerArea(
                 prompt = stringResource(R.string.practice_rhythm_which_beat_prompt),
                 optionLabels = (1..question.beatsHeard).map { it.toString() },
                 // The one place a position label *is* the answer: §3.4's skill is beat induction, so
-                // "the third beat you heard" means the same thing from one item to the next.
-                answerFor = { index -> (index + 1).toString() },
+                // "the third beat you heard" means the same thing from one item to the next. Beats a
+                // bar apart share an answer, so every "one" the learner heard is right and lights up.
+                answerFor = { index -> question.answerAt(index + 1) },
                 enabled = enabled,
                 selectedLabel = selectedLabel,
                 correctLabel = correctLabel,

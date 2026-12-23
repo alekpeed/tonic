@@ -80,6 +80,11 @@ class RhythmItemTest {
     fun `a downbeat item asks which beat was one`() {
         // M3.DOWNBEAT's answers are positions in time rather than rhythms - the distinction that made
         // it a question of its own rather than a choice between patterns.
+        val twoBars = RhythmQuestion.WhichBeatIsOne(beatsHeard = 8, downbeatPosition = 3, beatsPerBar = 4)
+        assertEquals("3", twoBars.answerAt(3))
+        assertEquals("3", twoBars.answerAt(7), "one came round again a bar later, and is just as right")
+        assertEquals("4", twoBars.answerAt(8))
+
         val downbeat = item(RhythmQuestion.WhichBeatIsOne(beatsHeard = 4, downbeatPosition = 3))
         assertEquals(listOf("1", "2", "3", "4"), downbeat.answerAlphabet.labels)
         assertEquals("3", downbeat.correctLabel)

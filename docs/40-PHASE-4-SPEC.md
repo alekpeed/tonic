@@ -85,6 +85,13 @@ Finding the beat in music that doesn't announce it — hearing where "one" is �
 
 `M3.BEAT_FIND` and `M3.DOWNBEAT` are therefore substantial nodes with their own progression, not a single introductory screen.
 
+**What makes "one" findable in `M3.DOWNBEAT`.** The bar's figure repeats, which gives its length, and
+"one" is always the sound with the longest space after it, which gives its start; without the second
+rule every rotation of a repeating figure is an equally good answer. Patterns are at least two bars, so
+the bar comes round, and playback starts on a beat that sounds, so the learner can count from it. Every
+"one" heard is a right answer, not only the first. The metronome gives the beat and nothing about the
+bar: on these items L2 clicks every beat, and the lead-in is two beats at every level that has one.
+
 ### 3.5 Tempo is a difficulty axis in both directions
 
 Unlike most axes, tempo is not monotonic. Around 90–120 BPM is easiest — near the natural spontaneous tapping rate for most people. Both faster and *slower* are harder: fast because it exceeds motor comfort, slow because long inter-beat intervals require genuine internal timekeeping rather than reactive entrainment.

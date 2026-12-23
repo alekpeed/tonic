@@ -104,6 +104,29 @@ public object MetronomePlanner {
         )
     }
 
+    /**
+     * The clicks for an item that asks where the bar begins — `M3.DOWNBEAT`.
+     *
+     * The bar is the answer there, and a metronome gives it away in more ways than its accent. [plan]
+     * assumes the pattern starts on "one", which on those items it usually does not, so clicking bar
+     * starts only (L2) marked a wrong beat as "one", and counting in a whole bar implied the first
+     * sound was one. Here every click is an ordinary beat, L2 keeps them all, and the lead-in is L6's
+     * two beats: enough to give the tempo, too few to be a bar.
+     */
+    public fun planHidingTheBar(
+        level: MetronomeFadeLevel,
+        meter: Meter,
+        bars: Int,
+    ): MetronomePlan {
+        require(bars >= 1) { "A pattern is at least one bar, was $bars" }
+        val leadIn = if (level == MetronomeFadeLevel.L7) level else MetronomeFadeLevel.L6
+        val under = if (level == MetronomeFadeLevel.L2) MetronomeFadeLevel.L1 else level
+        return MetronomePlan(
+            clicks = countInClicks(leadIn, meter) + underPatternClicks(under, meter, bars),
+            announcesTempoAtBlockStart = level == MetronomeFadeLevel.L7,
+        ).withoutDownbeatAccents()
+    }
+
     /** Where each bar begins, and where the pattern ends — the one place the meter change is unrolled. */
     private fun barStarts(
         meter: Meter,

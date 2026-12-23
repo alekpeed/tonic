@@ -56,13 +56,18 @@ object M3ItemGenerator {
 
         val lengthLevel = level(DifficultyAxis.PATTERN_LENGTH)
         val meterPool =
-            if (skill == SkillIds.M3_COMPOUND) {
-                RhythmAxisParameters.compoundMeters(lengthLevel)
-            } else {
-                RhythmAxisParameters.meters(lengthLevel)
+            when (skill) {
+                SkillIds.M3_COMPOUND -> RhythmAxisParameters.compoundMeters(lengthLevel)
+
+                // Two beats leave no room for a figure that both leans on "one" and sounds on another
+                // beat to start from - see barFigures - so the answer would always be the first beat.
+                SkillIds.M3_DOWNBEAT ->
+                    RhythmAxisParameters.meters(lengthLevel).filter { barFigures(it).isNotEmpty() }
+
+                else -> RhythmAxisParameters.meters(lengthLevel)
             }
         val meter = meterPool[random.nextInt(meterPool.size)]
-        val bars = RhythmAxisParameters.bars(lengthLevel)
+        val bars = maxOf(RhythmAxisParameters.bars(lengthLevel), minimumBars(skill))
 
         // Both tempi at this level are offered; which one this item takes is part of what the seed
         // decides. Picking only the fast one would delete the slow half of the axis, which is the half
@@ -92,10 +97,9 @@ object M3ItemGenerator {
         // the bar playback begins. Drawn once, here, and used by both. Drawing it inside the question
         // - which is what this did first - left the pattern unrotated while the recorded answer was
         // derived as though it had been, so the stated answer described audio nobody heard.
-        val rotation =
-            if (skill == SkillIds.M3_DOWNBEAT) random.nextInt(meter.beatsPerBar) else 0
-        val pattern =
-            rotate(patternFor(skill, meter, bars, density, random, meterChange), meter, rotation)
+        val unrotated = patternFor(skill, meter, bars, density, random, meterChange)
+        val rotation = if (skill == SkillIds.M3_DOWNBEAT) startingBeat(unrotated, random) else 0
+        val pattern = rotate(unrotated, meter, rotation)
 
         val question =
             when (SkillGraph.rhythmModeFor(skill)) {
@@ -124,17 +128,22 @@ object M3ItemGenerator {
 
                 is RhythmQuestion.TapItBack, is RhythmQuestion.WhichBeatIsOne -> bars
             }
-        val basePlan = MetronomePlanner.plan(fade, meter, planBars, meterChange)
+        // On a downbeat item the bar is the answer, so the metronome states the beat and nothing about
+        // the bar - §5.1 asks the learner to find "one" and §3.4 says the skill is hearing it in music
+        // that does not announce it.
+        val metronomePlan =
+            if (question is RhythmQuestion.WhichBeatIsOne) {
+                MetronomePlanner.planHidingTheBar(fade, meter, planBars)
+            } else {
+                MetronomePlanner.plan(fade, meter, planBars, meterChange)
+            }
 
         return Item.RhythmItem(
             skill = skill,
             meter = meter,
             tempoBpm = tempoBpm,
             pattern = pattern,
-            // On a downbeat item the accent is the answer, so it is removed - §5.1 asks the learner to
-            // find "one" and §3.4 says the skill is hearing it in music that does not announce it.
-            metronomePlan =
-                if (question is RhythmQuestion.WhichBeatIsOne) basePlan.withoutDownbeatAccents() else basePlan,
+            metronomePlan = metronomePlan,
             question = question,
             timbre = timbreFor(level(DifficultyAxis.TIMBRE_VARIETY), random),
             seed = seed,
@@ -175,6 +184,9 @@ object M3ItemGenerator {
      * The rotation is drawn from the seed and is *sometimes* zero. A node whose answer is never the
      * first option teaches a strategy rather than a skill — the same reason `M9` draws its major/minor
      * answer from a coin rather than alternating.
+     *
+     * The learner hears every bar, so "one" comes round more than once and each time it does is a right
+     * answer; the question carries the bar length so it can say so.
      */
     private fun whichBeatIsOne(
         meter: Meter,
@@ -187,8 +199,40 @@ object M3ItemGenerator {
         // occasional case rather than one to exclude - a node whose answer is never the first option
         // teaches a strategy rather than a skill.
         val downbeatPosition = if (rotation == 0) 1 else meter.beatsPerBar - rotation + 1
-        return RhythmQuestion.WhichBeatIsOne(beatsHeard = beatsHeard, downbeatPosition = downbeatPosition)
+        return RhythmQuestion.WhichBeatIsOne(
+            beatsHeard = beatsHeard,
+            downbeatPosition = downbeatPosition,
+            beatsPerBar = meter.beatsPerBar,
+        )
     }
+
+    /**
+     * The beat of the bar playback starts on, drawn from the beats that actually sound.
+     *
+     * The learner answers by counting the beats they heard, so the first one has to be audible. Starting
+     * on a silent beat would leave them counting from the first *sound* and landing one beat away from
+     * an answer they had in fact heard correctly.
+     */
+    private fun startingBeat(
+        pattern: RhythmPattern,
+        random: Random,
+    ): Int {
+        val sounding =
+            (0 until pattern.meter.beatsPerBar).filter { it * Meter.TICKS_PER_BEAT in pattern.onsetTicks }
+        return sounding[random.nextInt(sounding.size)]
+    }
+
+    /**
+     * The shortest pattern [skill]'s question can be asked with, whatever `PATTERN_LENGTH` says.
+     *
+     * `M3.DOWNBEAT` is found by hearing the bar come round, so it has to come round. `M3.METER_CHANGE`
+     * needs a bar either side of the change, and at one bar it silently generated no change at all.
+     */
+    private fun minimumBars(skill: SkillId): Int =
+        when (skill) {
+            SkillIds.M3_DOWNBEAT, SkillIds.M3_METER_CHANGE -> 2
+            else -> 1
+        }
 
     /**
      * [pattern] with its first [rotation] beats moved to the end — playback beginning part-way into
@@ -211,12 +255,10 @@ object M3ItemGenerator {
                 .map { (it - shift + total) % total }
                 .distinct()
                 .sorted()
-        // Deliberately *not* anchored with a sound at tick 0, unlike every other pattern here. This
-        // is a cyclic shift of a figure that repeats once a bar, and forcing an onset at the start
-        // adds a sound to the first bar that no other bar has - which destroys the period the learner
-        // is being asked to find. It also puts back exactly the cue rotation exists to remove: a
-        // pattern that always opens with a sound can be read off the start of the audio, and §3.4
-        // asks for the beat to be found in music that does not announce it.
+        // Nothing is added at tick 0. This is a cyclic shift of a figure that repeats once a bar, and
+        // forcing an onset at the start would add a sound to the first bar that no other bar has -
+        // which destroys the period the learner is being asked to find. It opens with a sound anyway,
+        // because startingBeat only ever picks a beat that has one.
         return RhythmPattern(meter, pattern.bars, moved)
     }
 
@@ -424,40 +466,45 @@ object M3ItemGenerator {
      *
      * **The repetition is the information.** §3.4 asks the learner to find "one" in music that does
      * not announce it, and the honest way to make that findable without announcing it is a figure
-     * whose period is the bar: hear it come round, and you have found the downbeat. The first version
-     * of this node played plain identical beats with the metronome's accent removed, which left
-     * literally nothing in the sound to answer from — the question was unanswerable and the recorded
-     * answer corresponded to nothing the learner heard.
-     *
-     * The figure always sounds on beat one and skips at least one other beat, so the bar has a shape
-     * rather than being uniform. Which beats it skips comes from the seed.
+     * whose period is the bar: hear it come round, and you have found the bar. The first version of
+     * this node played plain identical beats with the metronome's accent removed, which left literally
+     * nothing in the sound to answer from. Which beat of the bar is "one" is [barFigures]' half.
      */
     private fun barSignature(
         meter: Meter,
         bars: Int,
         random: Random,
     ): List<Int> {
-        val perBar = meter.beatsPerBar
-        // Beat 0 always sounds; at least one of the rest does not, or the bar is uniform again.
-        val silent =
-            if (perBar <= 2) {
-                setOf(perBar - 1)
-            } else {
-                (1 until perBar)
-                    .shuffled(random)
-                    .take(1 + random.nextInt(perBar - 2))
-                    .toSet()
+        val figures = barFigures(meter)
+        val figure = figures[random.nextInt(figures.size)]
+        return (0 until bars).flatMap { bar -> figure.map { bar * meter.ticksPerBar + it } }
+    }
+
+    /**
+     * Every one-bar figure in [meter] that says by ear which beat is "one", as ticks from the bar line.
+     *
+     * Coming round once a bar tells the learner how long the bar is and not where it starts: every
+     * rotation of a repeating figure is an equally good reading of it. What settles it is that a sound
+     * left to ring is heard as the strong one, and short sounds before it as leading in. So "one" is
+     * always the sound with the longest space after it, by a clear margin over every other.
+     *
+     * Each figure also has exactly one off-beat sound, which keeps the bar from being uniform, and at
+     * least one more on-beat sound, so playback has somewhere other than "one" to start.
+     */
+    private fun barFigures(meter: Meter): List<List<Int>> {
+        val laterBeats = (2 until meter.beatsPerBar).map { it * Meter.TICKS_PER_BEAT }
+        val beatChoices =
+            (1 until (1 shl laterBeats.size)).map { mask ->
+                laterBeats.filterIndexed { index, _ -> (mask shr index) and 1 == 1 }
             }
-        val inBar = (0 until perBar).filterNot { it in silent }
-        // An off-beat sound inside the bar, so the figure is not merely "some beats missing" - it
-        // gives the bar an internal shape that survives being heard from the middle.
-        val accentAt = (meter.ticksPerBar / 2) + (Meter.TICKS_PER_BEAT / meter.division)
-        val onsets =
-            (0 until bars).flatMap { bar ->
-                val barStart = bar * meter.ticksPerBar
-                inBar.map { barStart + it * Meter.TICKS_PER_BEAT } + listOf(barStart + accentAt)
+        val offBeats =
+            (1 until meter.beatsPerBar).map { it * Meter.TICKS_PER_BEAT + Meter.TICKS_PER_BEAT / meter.division }
+        return beatChoices
+            .flatMap { beats -> offBeats.map { offBeat -> (beats + 0 + offBeat).sorted() } }
+            .filter { figure ->
+                val spaces = (figure + meter.ticksPerBar).zipWithNext { from, to -> to - from }
+                spaces.drop(1).all { it < spaces.first() }
             }
-        return onsets.distinct().sorted()
     }
 
     /**
