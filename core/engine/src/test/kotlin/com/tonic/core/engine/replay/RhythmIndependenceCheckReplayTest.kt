@@ -92,6 +92,15 @@ class RhythmIndependenceCheckReplayTest {
     }
 
     @Test
+    fun `the item already rendered when the check fails does not count as practice`() {
+        // The loop renders one ahead, so the answer after a failed thirty was still played at L6.
+        // Counted, a miss there took the fade to L4 without one item at L5.
+        val failed = (0 until 30).map { attempt(it, correct = it >= 5, fade = 6) }
+        val state = SkillStateReducer.replay(skill, failed + attempt(30, correct = false, fade = 6))
+        assertEquals(5, state.fade())
+    }
+
+    @Test
     fun `practice never drops below the level every earlier node required`() {
         val state = play(answers(right = 0, wrong = 40))
         assertEquals(MetronomeFadeLevel.MASTERY_MINIMUM.level, state.fade())

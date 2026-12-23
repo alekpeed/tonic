@@ -377,9 +377,10 @@ object SkillStateReducer : SkillStateReplayer {
      *
      * No other axis moves. Thirty answers only certify something if they were thirty of the same test.
      *
-     * An answer recorded at a fade other than the check's is not one of its thirty and is passed over.
-     * One such answer follows every retake, because the loop renders an item ahead, and it also lets a
-     * log written while the check recorded the wrong fade replay instead of throwing.
+     * An answer counts only if it was played at the fade the learner is at. The loop renders an item
+     * ahead, so one stale item follows every move, and counting it would let a single miss drop the fade
+     * two levels past one that was never played. Skipping them also lets a log written while the check
+     * recorded the wrong fade replay instead of throwing.
      */
     private fun replayRhythmIndependenceCheck(
         skillId: SkillId,
@@ -407,6 +408,8 @@ object SkillStateReducer : SkillStateReplayer {
                 continue
             }
             if (attempt.isWarmup) continue
+            val played = attempt.axisLevels[DifficultyAxis.METRONOME_FADE]
+            if (played != levels[DifficultyAxis.METRONOME_FADE]) continue
 
             val practice = retakePractice
             if (practice != null) {
@@ -416,9 +419,6 @@ object SkillStateReducer : SkillStateReplayer {
                 continue
             }
 
-            if (attempt.axisLevels[DifficultyAxis.METRONOME_FADE] != MetronomeFadeLevel.INDEPENDENCE_CHECK_LEVEL) {
-                continue
-            }
             block.add(attempt)
             if (block.size < RhythmIndependenceCheck.REQUIRED_ITEMS) continue
 

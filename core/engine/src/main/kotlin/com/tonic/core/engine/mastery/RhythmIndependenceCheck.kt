@@ -45,7 +45,7 @@ public object RhythmIndependenceCheck {
         public val itemCount: Int,
     ) {
         /**
-         * This result as the criteria a progress screen reports.
+         * This result as mastery criteria, for a progress screen. Nothing shows it yet.
          *
          * Two criteria rather than six, because a pass-or-fail assessment has two things to report:
          * was there enough of it, and was it good enough. Reported as criteria anyway so the progress
