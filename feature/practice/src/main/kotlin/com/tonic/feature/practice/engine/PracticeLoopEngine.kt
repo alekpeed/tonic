@@ -952,13 +952,15 @@ class PracticeLoopEngine
 
             return when (work) {
                 is UpcomingWork.Regular -> {
-                    val effectiveLevels =
+                    val nodeLevels =
                         if (work.slot.isReview) {
                             work.slot.axisLevels
                         } else {
                             val snapshotted = axisLevels[work.slot.skillId] ?: work.slot.axisLevels
                             if (work.slot.isWarmup) reducedCadenceFade(snapshotted) else snapshotted
                         }
+                    // What the item is built at, which is what the attempt has to record.
+                    val effectiveLevels = SkillGraph.itemAxisLevelsFor(work.slot.skillId, nodeLevels)
                     val effectiveSlot = work.slot.copy(axisLevels = effectiveLevels)
                     val result = PracticeItems.generate(effectiveSlot.skillId, effectiveLevels, seed, history)
                     history = result.updatedHistory

@@ -216,6 +216,11 @@ Criterion 4 is the analog of `CADENCE_FADE ≥ 4` and matters for the same reaso
 
 `M3.INDEPENDENCE_CHECK` runs at `METRONOME_FADE` L6 — a two-beat count-in, then silence. Passing means the learner produced multi-bar patterns accurately with essentially no external pulse. That is the actual goal of the module.
 
+It is pass or fail over a block of thirty, at 85%, with every other axis held still and patterns at least
+two bars long. Failing lowers the fade to L5 and the learner practices there; two right answers in a row
+bring it back to L6 and a fresh block of thirty begins. Practice never drops below L4, which every node
+before this one already required.
+
 ## 6. Scoring
 
 ### 6.1 What "correct" means

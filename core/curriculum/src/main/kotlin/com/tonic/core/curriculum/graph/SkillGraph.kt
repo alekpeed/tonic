@@ -6,6 +6,7 @@ import com.tonic.core.model.items.DifficultyAxis
 import com.tonic.core.model.items.RhythmMode
 import com.tonic.core.model.music.Mode
 import com.tonic.core.model.music.ScaleDegree
+import com.tonic.core.model.rhythm.MetronomeFadeLevel
 import com.tonic.core.model.rhythm.RhythmFigure
 
 /**
@@ -544,6 +545,35 @@ object SkillGraph {
 
             else -> RhythmMode.PRODUCTION
         }
+
+    /**
+     * The levels an item at [skillId] is actually built at, given the node's own [axisLevels].
+     *
+     * The same thing for every node except `M3.INDEPENDENCE_CHECK`, which docs/40-PHASE-4-SPEC.md §5.1
+     * fixes at `METRONOME_FADE` L6. The generator used to apply that on its own, so the loop recorded
+     * the node's level beside an item played at another one, and the check - which refuses attempts that
+     * were not at L6 - threw on the first answer. Asked here, by both, there is one answer.
+     *
+     * The check's own state only ever holds a fade from L4 to L6: L6 while it is being taken, and lower
+     * while practicing for a retake (see `SkillStateReducer`). Anything else means it has never been
+     * taken, and it opens with the check.
+     */
+    fun itemAxisLevelsFor(
+        skillId: SkillId,
+        axisLevels: Map<DifficultyAxis, Int>,
+    ): Map<DifficultyAxis, Int> {
+        if (skillId != SkillIds.M3_INDEPENDENCE_CHECK) return axisLevels
+        val own = axisLevels[DifficultyAxis.METRONOME_FADE]
+        if (own in INDEPENDENCE_CHECK_FADES) return axisLevels
+        return axisLevels + (DifficultyAxis.METRONOME_FADE to MetronomeFadeLevel.INDEPENDENCE_CHECK_LEVEL)
+    }
+
+    /**
+     * The fades `M3.INDEPENDENCE_CHECK` works between: the level it is taken at, down to the level every
+     * node before it had to reach. Practice for a retake never goes below what has been mastered already.
+     */
+    val INDEPENDENCE_CHECK_FADES: IntRange =
+        MetronomeFadeLevel.MASTERY_MINIMUM.level..MetronomeFadeLevel.INDEPENDENCE_CHECK_LEVEL
 
     /**
      * The rhythmic figures a node teaches, as [com.tonic.core.model.rhythm.RhythmFigure] signatures —

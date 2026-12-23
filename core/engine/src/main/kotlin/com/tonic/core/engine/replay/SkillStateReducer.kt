@@ -11,17 +11,20 @@ import com.tonic.core.engine.mastery.RhythmMasteryEvaluator
 import com.tonic.core.engine.mastery.RhythmProductionMasteryEvaluator
 import com.tonic.core.engine.scheduling.AxisScheduler
 import com.tonic.core.engine.scheduling.AxisSchedulerState
+import com.tonic.core.engine.staircase.Staircase
 import com.tonic.core.model.attempts.Attempt
 import com.tonic.core.model.ids.SkillId
 import com.tonic.core.model.ids.SkillIds
 import com.tonic.core.model.items.AnswerAlphabet
 import com.tonic.core.model.items.DifficultyAxis
+import com.tonic.core.model.rhythm.MetronomeFadeLevel
 import com.tonic.core.model.state.FsrsGrade
 import com.tonic.core.model.state.FsrsState
 import com.tonic.core.model.state.MasteryState
 import com.tonic.core.model.state.MasteryVerdict
 import com.tonic.core.model.state.SkillState
 import com.tonic.core.model.state.SkillStateReplayer
+import com.tonic.core.model.state.StaircaseState
 import java.time.Instant
 
 /**
@@ -97,16 +100,16 @@ object SkillStateReducer : SkillStateReplayer {
                 // maintainer's decision on §5.3's ambiguity). Production nodes replace them outright
                 // with §5.3's own five, which read the tap record Stage 4.5 stores on the attempt.
                 DifficultyAxis.Scope.RHYTHM -> {
+                    // §5.1's capstone is pass-or-fail over 30 items at a fixed fade, not a rolling window
+                    // against six criteria. Judging it with the ordinary production evaluator would let a
+                    // learner "master" the check by being good at the last thirty items rather than by
+                    // passing it.
+                    if (skillId == SkillIds.M3_INDEPENDENCE_CHECK) {
+                        return replayRhythmIndependenceCheck(skillId, chronological, totalAttempts, updatedAt)
+                    }
                     val activeFigures = SkillGraph.activeFiguresFor(skillId)
                     return replayRhythm(skillId, real, chronological, totalAttempts, updatedAt) { window, levels ->
                         when {
-                            // §5.1's capstone is pass-or-fail over 30 items at a fixed fade, not a
-                            // rolling window against six criteria. Judging it with the ordinary
-                            // production evaluator would let a learner "master" the check by being
-                            // good at the last thirty items rather than by passing it.
-                            skillId == SkillIds.M3_INDEPENDENCE_CHECK ->
-                                RhythmIndependenceCheck.evaluate(window).toVerdict()
-
                             SkillGraph.usesRecognitionMastery(skillId) ->
                                 RhythmMasteryEvaluator.evaluate(window, activeFigures, levels)
 
@@ -307,8 +310,8 @@ object SkillStateReducer : SkillStateReplayer {
      * FSRS handoff — and §5.3 differs only in what it takes for a window to be good enough. Two copies
      * of this loop would be two places for a review-block rule to drift out of step.
      *
-     * No independence check runs here. `M3.INDEPENDENCE_CHECK` is a node of its own (§5.4), unbuilt
-     * until Stage 4.6.
+     * No independence check runs here: `M3.INDEPENDENCE_CHECK` is a node of its own (§5.4), and
+     * [replayRhythmIndependenceCheck] is its fold.
      */
     private fun replayRhythm(
         skillId: SkillId,
@@ -355,6 +358,91 @@ object SkillStateReducer : SkillStateReplayer {
             axisLevels = axisState.levels,
             staircaseStates = axisState.staircases,
             activeAxis = axisState.activeAxis,
+            masteryState = masteryState,
+            masteredAt = masteredAt,
+            fsrs = fsrs,
+            totalAttempts = totalAttempts,
+            updatedAt = updatedAt,
+        )
+    }
+
+    /**
+     * The `M3.INDEPENDENCE_CHECK` reduction — docs/40-PHASE-4-SPEC.md §5.4.
+     *
+     * Two phases, told apart by the node's `METRONOME_FADE`. At L6 the check is being taken: answers
+     * collect into a block of thirty, which passes or fails whole. Below it the learner is practicing
+     * for a retake: failing lowers the fade by one level and the ordinary 2-down/1-up staircase climbs
+     * it back, so two right answers in a row are enough to try again. Never punitive, and never a dead
+     * end.
+     *
+     * No other axis moves. Thirty answers only certify something if they were thirty of the same test.
+     *
+     * An answer recorded at a fade other than the check's is not one of its thirty and is passed over.
+     * One such answer follows every retake, because the loop renders an item ahead, and it also lets a
+     * log written while the check recorded the wrong fade replay instead of throwing.
+     */
+    private fun replayRhythmIndependenceCheck(
+        skillId: SkillId,
+        chronological: List<Attempt>,
+        totalAttempts: Int,
+        updatedAt: Instant,
+    ): SkillState {
+        var levels = SkillGraph.itemAxisLevelsFor(skillId, DifficultyAxis.RHYTHM_AXES.associateWith { 0 })
+        var retakePractice: StaircaseState? = null
+        var block = mutableListOf<Attempt>()
+        var masteryState = MasteryState.IN_PROGRESS
+        var masteredAt: Instant? = null
+        var fsrs = FsrsState(stability = 0.0, difficulty = 0.0, lastReview = null, due = null)
+        var reviewBlock = mutableListOf<Attempt>()
+
+        for (attempt in chronological) {
+            if (masteryState == MasteryState.MASTERED) {
+                reviewBlock.add(attempt)
+                if (reviewBlock.size >= REVIEW_BLOCK_SIZE) {
+                    val accuracy = reviewBlock.count { it.correct }.toDouble() / reviewBlock.size
+                    fsrs =
+                        FsrsScheduler.review(fsrs, FsrsGrade.fromBlockAccuracy(accuracy), reviewBlock.last().timestamp)
+                    reviewBlock = mutableListOf()
+                }
+                continue
+            }
+            if (attempt.isWarmup) continue
+
+            val practice = retakePractice
+            if (practice != null) {
+                val moved = Staircase.update(practice, attempt.correct, SkillGraph.INDEPENDENCE_CHECK_FADES)
+                levels = levels + (DifficultyAxis.METRONOME_FADE to moved.level)
+                retakePractice = moved.takeIf { it.level < MetronomeFadeLevel.INDEPENDENCE_CHECK_LEVEL }
+                continue
+            }
+
+            if (attempt.axisLevels[DifficultyAxis.METRONOME_FADE] != MetronomeFadeLevel.INDEPENDENCE_CHECK_LEVEL) {
+                continue
+            }
+            block.add(attempt)
+            if (block.size < RhythmIndependenceCheck.REQUIRED_ITEMS) continue
+
+            val result = RhythmIndependenceCheck.evaluate(block)
+            block = mutableListOf()
+            if (result.passed) {
+                masteryState = MasteryState.MASTERED
+                masteredAt = attempt.timestamp
+                fsrs = FsrsScheduler.initial(FsrsGrade.GOOD, attempt.timestamp)
+            } else {
+                levels = RhythmIndependenceCheck.applyFailure(levels)
+                retakePractice =
+                    StaircaseState(
+                        level = levels.getValue(DifficultyAxis.METRONOME_FADE),
+                        stepSize = DifficultyAxis.METRONOME_FADE.initialStepSize,
+                    )
+            }
+        }
+
+        return SkillState(
+            skillId = skillId,
+            axisLevels = levels,
+            staircaseStates = retakePractice?.let { mapOf(DifficultyAxis.METRONOME_FADE to it) }.orEmpty(),
+            activeAxis = retakePractice?.let { DifficultyAxis.METRONOME_FADE },
             masteryState = masteryState,
             masteredAt = masteredAt,
             fsrs = fsrs,

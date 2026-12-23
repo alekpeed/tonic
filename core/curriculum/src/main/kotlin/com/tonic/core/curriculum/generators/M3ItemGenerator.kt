@@ -52,7 +52,9 @@ object M3ItemGenerator {
         require(skill in SkillIds.M3_NODES_IN_ORDER) { "Not an M3 node: $skill" }
         val random = Random(seed)
 
-        fun level(axis: DifficultyAxis) = axisLevels[axis] ?: 0
+        val itemLevels = SkillGraph.itemAxisLevelsFor(skill, axisLevels)
+
+        fun level(axis: DifficultyAxis) = itemLevels[axis] ?: 0
 
         val lengthLevel = level(DifficultyAxis.PATTERN_LENGTH)
         val meterPool =
@@ -82,16 +84,7 @@ object M3ItemGenerator {
             if (skill == SkillIds.M3_METER_CHANGE) meterChangeFor(meter, bars, random) else null
 
         val density = level(DifficultyAxis.RHYTHMIC_DENSITY)
-        // The check runs at a fixed fade whatever the learner's axis says - §5.1: "30 production items
-        // at METRONOME_FADE L6". That is the whole assessment: two beats of count-in and then nothing,
-        // two levels above what mastery required, so a learner who leaned on a long count-in to get
-        // here still has to keep the pulse alone now.
-        val fade =
-            if (skill == SkillIds.M3_INDEPENDENCE_CHECK) {
-                MetronomeFadeLevel.fromLevel(MetronomeFadeLevel.INDEPENDENCE_CHECK_LEVEL)
-            } else {
-                MetronomeFadeLevel.fromLevel(level(DifficultyAxis.METRONOME_FADE))
-            }
+        val fade = MetronomeFadeLevel.fromLevel(level(DifficultyAxis.METRONOME_FADE))
 
         // M3.DOWNBEAT is the one node whose pattern and whose question share a secret: how far into
         // the bar playback begins. Drawn once, here, and used by both. Drawing it inside the question
@@ -227,10 +220,12 @@ object M3ItemGenerator {
      *
      * `M3.DOWNBEAT` is found by hearing the bar come round, so it has to come round. `M3.METER_CHANGE`
      * needs a bar either side of the change, and at one bar it silently generated no change at all.
+     * `M3.INDEPENDENCE_CHECK` asks for "multi-bar patterns" (§5.4), and holding a pulse alone for a
+     * single bar is not much of a test of holding one.
      */
     private fun minimumBars(skill: SkillId): Int =
         when (skill) {
-            SkillIds.M3_DOWNBEAT, SkillIds.M3_METER_CHANGE -> 2
+            SkillIds.M3_DOWNBEAT, SkillIds.M3_METER_CHANGE, SkillIds.M3_INDEPENDENCE_CHECK -> 2
             else -> 1
         }
 
