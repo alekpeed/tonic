@@ -8,6 +8,7 @@ import com.tonic.core.model.rhythm.CalibrationSlot
 import com.tonic.core.model.rhythm.RhythmCalibration
 import com.tonic.core.model.state.AppSettings
 import com.tonic.core.model.state.LabelStyle
+import com.tonic.core.model.state.PracticeTrack
 import com.tonic.core.model.state.ResumeState
 import com.tonic.core.model.state.Session
 import com.tonic.core.model.state.SkillState
@@ -70,6 +71,9 @@ class FakeSessionRepository : SessionRepository {
 
     override suspend fun findResumable(): Session? =
         sessions.values.firstOrNull { it.endedAt == null && it.resumeState != null }
+
+    override suspend fun findResumable(track: PracticeTrack): Session? =
+        sessions.values.firstOrNull { it.endedAt == null && it.resumeState?.plan?.track == track }
 
     override suspend fun findById(sessionId: Long): Session? = sessions[sessionId]
 

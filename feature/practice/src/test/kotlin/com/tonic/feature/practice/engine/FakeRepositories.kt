@@ -10,6 +10,7 @@ import com.tonic.core.model.attempts.Attempt
 import com.tonic.core.model.ids.SkillId
 import com.tonic.core.model.state.ConfusionMatrix
 import com.tonic.core.model.state.ConfusionState
+import com.tonic.core.model.state.PracticeTrack
 import com.tonic.core.model.state.ResumeState
 import com.tonic.core.model.state.Session
 import com.tonic.core.model.state.SkillState
@@ -167,6 +168,9 @@ class FakeSessionRepository : SessionRepository {
             it.endedAt == null &&
                 it.resumeState != null
         }
+
+    override suspend fun findResumable(track: PracticeTrack): Session? =
+        sessions.values.firstOrNull { it.endedAt == null && it.resumeState?.plan?.track == track }
 
     override suspend fun findById(sessionId: Long): Session? = sessions[sessionId]
 

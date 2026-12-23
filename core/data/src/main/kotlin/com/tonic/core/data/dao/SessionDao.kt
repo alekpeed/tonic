@@ -17,11 +17,9 @@ internal interface SessionDao {
     @Query("SELECT * FROM sessions WHERE id = :id")
     suspend fun findById(id: Long): SessionEntity?
 
-    /** The most recent interrupted-but-resumable session, if any. */
-    @Query(
-        "SELECT * FROM sessions WHERE endedAt IS NULL AND resumeStateJson IS NOT NULL ORDER BY startedAt DESC LIMIT 1",
-    )
-    suspend fun findResumable(): SessionEntity?
+    /** Every interrupted-but-resumable session, most recent first. At most one per track in practice. */
+    @Query("SELECT * FROM sessions WHERE endedAt IS NULL AND resumeStateJson IS NOT NULL ORDER BY startedAt DESC")
+    suspend fun allResumable(): List<SessionEntity>
 
     /** Most-recently-started completed sessions, newest first — the raw material for streak computation. */
     @Query("SELECT * FROM sessions WHERE endedAt IS NOT NULL ORDER BY startedAt DESC LIMIT :limit")

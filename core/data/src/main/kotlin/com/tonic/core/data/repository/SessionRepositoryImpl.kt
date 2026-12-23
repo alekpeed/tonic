@@ -2,6 +2,7 @@ package com.tonic.core.data.repository
 
 import com.tonic.core.data.dao.SessionDao
 import com.tonic.core.data.db.JsonCodec
+import com.tonic.core.model.state.PracticeTrack
 import com.tonic.core.model.state.ResumeState
 import com.tonic.core.model.state.Session
 import java.time.Instant
@@ -45,12 +46,11 @@ internal class SessionRepositoryImpl
         }
 
         override suspend fun discardResumable(now: Instant): Boolean {
-            val resumable = findResumable() ?: return false
-            val id = resumable.id ?: return false
             // Same operation as declining a resume offer: complete() clears resumeStateJson and stamps
             // the end. The attempts recorded before the interruption stay exactly as they were.
-            complete(id, resumable.completedItemCount, now)
-            return true
+            val resumable = dao.allResumable()
+            resumable.forEach { complete(it.id, it.completedItemCount, now) }
+            return resumable.isNotEmpty()
         }
 
         override suspend fun complete(
@@ -68,7 +68,10 @@ internal class SessionRepositoryImpl
             )
         }
 
-        override suspend fun findResumable(): Session? = dao.findResumable()?.toDomain()
+        override suspend fun findResumable(): Session? = dao.allResumable().firstOrNull()?.toDomain()
+
+        override suspend fun findResumable(track: PracticeTrack): Session? =
+            dao.allResumable().map { it.toDomain() }.firstOrNull { it.resumeState?.plan?.track == track }
 
         override suspend fun findById(sessionId: Long): Session? = dao.findById(sessionId)?.toDomain()
 

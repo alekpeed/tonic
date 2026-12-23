@@ -1,5 +1,6 @@
 package com.tonic.core.data.repository
 
+import com.tonic.core.model.state.PracticeTrack
 import com.tonic.core.model.state.ResumeState
 import com.tonic.core.model.state.Session
 import java.time.Instant
@@ -25,11 +26,17 @@ interface SessionRepository {
         endedAt: Instant,
     )
 
-    /** The most recent interrupted-but-resumable session, if any. */
+    /** The most recent interrupted-but-resumable session on either track, if any. */
     suspend fun findResumable(): Session?
 
     /**
-     * Discards the in-progress/resumable session, if one exists: clears its `resumeStateJson` and
+     * The most recent interrupted session on [track], if any. Opening one track must not offer the
+     * other's session: accepting it would land the learner in the wrong curriculum.
+     */
+    suspend fun findResumable(track: PracticeTrack): Session?
+
+    /**
+     * Discards every resumable session, one per track at most: clears its `resumeStateJson` and
      * closes the row, so [findResumable] stops offering it. Returns true if something was discarded.
      *
      * Deliberately closes rather than deletes the row: recorded attempts reference the session, and

@@ -1,6 +1,7 @@
 package com.tonic.feature.settings.ui
 
 import com.tonic.core.data.repository.SessionRepository
+import com.tonic.core.model.state.PracticeTrack
 import com.tonic.core.model.state.ResumeState
 import com.tonic.core.model.state.Session
 import java.time.Instant
@@ -30,6 +31,9 @@ internal class FakeSessionRepository(
     ) = throw UnsupportedOperationException("not exercised by settings")
 
     override suspend fun findResumable(): Session? = resumable
+
+    override suspend fun findResumable(track: PracticeTrack): Session? =
+        resumable?.takeIf { it.resumeState?.plan?.track == track }
 
     override suspend fun discardResumable(now: Instant): Boolean {
         val had = resumable != null

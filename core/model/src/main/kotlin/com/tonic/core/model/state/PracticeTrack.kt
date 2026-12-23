@@ -1,5 +1,8 @@
 package com.tonic.core.model.state
 
+import com.tonic.core.model.ids.ModuleId
+import com.tonic.core.model.ids.SkillId
+
 /**
  * Which curriculum a practice session works through — docs/40-PHASE-4-SPEC.md §2.
  *
@@ -29,6 +32,9 @@ enum class PracticeTrack {
          * other. A key defined twice is a key that gets renamed once.
          */
         const val ROUTE_ARG: String = "track"
+
+        /** The track [skillId] belongs to. The two partition the curriculum, so every skill has one. */
+        fun of(skillId: SkillId): PracticeTrack = if (skillId.moduleId == ModuleId.M3) RHYTHM else PITCH
 
         /**
          * [name] parsed back, falling back to [PITCH].

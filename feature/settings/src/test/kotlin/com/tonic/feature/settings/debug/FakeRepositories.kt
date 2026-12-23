@@ -7,6 +7,7 @@ import com.tonic.core.data.repository.SkillStateRepository
 import com.tonic.core.engine.replay.SkillStateReducer
 import com.tonic.core.model.attempts.Attempt
 import com.tonic.core.model.ids.SkillId
+import com.tonic.core.model.state.PracticeTrack
 import com.tonic.core.model.state.ResumeState
 import com.tonic.core.model.state.Session
 import com.tonic.core.model.state.SkillState
@@ -155,6 +156,8 @@ class FakeSessionRepository : SessionRepository {
     override suspend fun discardResumable(now: Instant): Boolean = false
 
     override suspend fun findResumable(): Session? = null
+
+    override suspend fun findResumable(track: PracticeTrack): Session? = null
 
     override suspend fun findById(sessionId: Long): Session? = sessions[sessionId]
 

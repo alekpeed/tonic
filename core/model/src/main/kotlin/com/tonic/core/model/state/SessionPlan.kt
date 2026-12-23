@@ -17,7 +17,17 @@ import kotlinx.serialization.Serializable
 data class SessionPlan(
     val rootSeed: Long,
     val plannedSlots: List<PlannedSlot>,
-)
+) {
+    /**
+     * Which track this session was working through, read off its own work rather than its reviews -
+     * plans written before reviews were kept to one track can hold the other's.
+     */
+    val track: PracticeTrack
+        get() =
+            (plannedSlots.firstOrNull { !it.isReview } ?: plannedSlots.firstOrNull())
+                ?.let { PracticeTrack.of(it.skillId) }
+                ?: PracticeTrack.PITCH
+}
 
 /** One planned item in a [SessionPlan]. */
 @Serializable

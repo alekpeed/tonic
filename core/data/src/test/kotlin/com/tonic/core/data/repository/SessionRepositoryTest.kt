@@ -3,9 +3,11 @@ package com.tonic.core.data.repository
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tonic.core.data.db.TonicDatabase
+import com.tonic.core.model.ids.SkillId
 import com.tonic.core.model.ids.SkillIds
 import com.tonic.core.model.items.DifficultyAxis
 import com.tonic.core.model.state.PlannedSlot
+import com.tonic.core.model.state.PracticeTrack
 import com.tonic.core.model.state.ResumeState
 import com.tonic.core.model.state.SessionPlan
 import kotlinx.coroutines.runBlocking
@@ -109,6 +111,30 @@ class SessionRepositoryTest {
             assertTrue(recent.none { it.id == incomplete.id })
 
             assertEquals(1, repository.recentCompletedSessions(limit = 1).size)
+        }
+
+    @Test
+    fun `each track finds its own interrupted session, whichever was interrupted last`() =
+        runBlocking {
+            suspend fun interrupted(
+                skill: SkillId,
+                atSecond: Long,
+            ): Long {
+                val started = Instant.EPOCH.plusSeconds(atSecond)
+                val id = repository.create(rootSeed = atSecond, plannedItemCount = 5, startedAt = started).id!!
+                val plan = SessionPlan(rootSeed = atSecond, plannedSlots = listOf(PlannedSlot(skill, emptyMap())))
+                repository.updateResumeState(id, 1, ResumeState(plan = plan, completedSlotIndex = 0))
+                return id
+            }
+            val pitch = interrupted(SkillIds.M2_DEG_SET_1, atSecond = 0)
+            val rhythm = interrupted(SkillIds.M3_BEAT_FIND, atSecond = 60)
+
+            assertEquals(pitch, repository.findResumable(PracticeTrack.PITCH)?.id)
+            assertEquals(rhythm, repository.findResumable(PracticeTrack.RHYTHM)?.id)
+
+            repository.discardResumable(Instant.EPOCH.plusSeconds(120))
+            assertNull(repository.findResumable(PracticeTrack.PITCH), "clearing saved sessions clears both")
+            assertNull(repository.findResumable(PracticeTrack.RHYTHM))
         }
 
     @Test
