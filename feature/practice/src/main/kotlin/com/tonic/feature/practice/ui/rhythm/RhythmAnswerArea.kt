@@ -2,6 +2,8 @@ package com.tonic.feature.practice.ui.rhythm
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -100,6 +102,9 @@ internal fun RhythmAnswerArea(
                 // "the third beat you heard" means the same thing from one item to the next. Beats a
                 // bar apart share an answer, so every "one" the learner heard is right and lights up.
                 answerFor = { index -> question.answerAt(index + 1) },
+                // One row per bar. A button per beat stacked full-width runs off a phone at two bars,
+                // and laid out this way every "one" lines up in the same column when it is revealed.
+                perRow = question.beatsPerBar,
                 enabled = enabled,
                 selectedLabel = selectedLabel,
                 correctLabel = correctLabel,
@@ -127,6 +132,7 @@ private fun RhythmChoiceButtons(
     correctLabel: String?,
     onLabelSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
+    perRow: Int = 1,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -139,35 +145,40 @@ private fun RhythmChoiceButtons(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(TonicSpacing.xs))
-        optionLabels.forEachIndexed { index, label ->
-            val answer = answerFor(index)
-            val isCorrect = correctLabel != null && answer == correctLabel
-            val isChosen = selectedLabel != null && answer == selectedLabel
-            Button(
-                onClick = { onLabelSelected(answer) },
-                enabled = enabled,
-                colors =
-                    when {
-                        isCorrect ->
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                            )
+        optionLabels.withIndex().chunked(perRow).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(TonicSpacing.sm)) {
+                row.forEach { (index, label) ->
+                    val answer = answerFor(index)
+                    val isCorrect = correctLabel != null && answer == correctLabel
+                    val isChosen = selectedLabel != null && answer == selectedLabel
+                    Button(
+                        onClick = { onLabelSelected(answer) },
+                        enabled = enabled,
+                        colors =
+                            when {
+                                isCorrect ->
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                    )
 
-                        isChosen ->
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            )
+                                isChosen ->
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
 
-                        else -> ButtonDefaults.buttonColors()
-                    },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(CHOICE_HEIGHT)
-                        .testTag("$CHOICE_TAG_PREFIX$label"),
-            ) {
-                Text(label, style = MaterialTheme.typography.titleMedium)
+                                else -> ButtonDefaults.buttonColors()
+                            },
+                        contentPadding = PaddingValues(horizontal = TonicSpacing.xs),
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .height(if (perRow > 1) TonicSpacing.minTouchTarget else CHOICE_HEIGHT)
+                                .testTag("$CHOICE_TAG_PREFIX$label"),
+                    ) {
+                        Text(label, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
         }
     }

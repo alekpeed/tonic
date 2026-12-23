@@ -180,7 +180,7 @@
     <string name="practice_rhythm_tap_counted">%1$d taps</string>
     <string name="practice_rhythm_tap_surface_description">Tapping area. Tap along with the rhythm you heard.</string>
     <string name="practice_rhythm_which_pattern_prompt">Which one did you just hear?</string>
-    <string name="practice_rhythm_which_beat_prompt">Which beat was \"one\"?</string>
+    <string name="practice_rhythm_which_beat_prompt">Which beat was \"one\"? Count from the first note, not the clicks. \"One\" is the note with the longest space after it.</string>
 
     <!-- docs/40-PHASE-4-SPEC.md §7.4. No numbers anywhere: the section forbids a precision grade,
          and a millisecond figure is one the moment a learner can read it. -->

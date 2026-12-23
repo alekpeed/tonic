@@ -112,6 +112,9 @@ public object MetronomePlanner {
      * starts only (L2) marked a wrong beat as "one", and counting in a whole bar implied the first
      * sound was one. Here every click is an ordinary beat, L2 keeps them all, and the lead-in is L6's
      * two beats: enough to give the tempo, too few to be a bar.
+     *
+     * L7 keeps that lead-in as well. The answer is a beat number, so without a stated beat the same
+     * spaces can be counted at two speeds and there is no right answer to give.
      */
     public fun planHidingTheBar(
         level: MetronomeFadeLevel,
@@ -119,11 +122,10 @@ public object MetronomePlanner {
         bars: Int,
     ): MetronomePlan {
         require(bars >= 1) { "A pattern is at least one bar, was $bars" }
-        val leadIn = if (level == MetronomeFadeLevel.L7) level else MetronomeFadeLevel.L6
         val under = if (level == MetronomeFadeLevel.L2) MetronomeFadeLevel.L1 else level
         return MetronomePlan(
-            clicks = countInClicks(leadIn, meter) + underPatternClicks(under, meter, bars),
-            announcesTempoAtBlockStart = level == MetronomeFadeLevel.L7,
+            clicks = countInClicks(MetronomeFadeLevel.L6, meter) + underPatternClicks(under, meter, bars),
+            announcesTempoAtBlockStart = false,
         ).withoutDownbeatAccents()
     }
 

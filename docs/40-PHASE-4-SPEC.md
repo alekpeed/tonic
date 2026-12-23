@@ -90,7 +90,7 @@ Finding the beat in music that doesn't announce it â€” hearing where "one" is â€
 rule every rotation of a repeating figure is an equally good answer. Patterns are at least two bars, so
 the bar comes round, and playback starts on a beat that sounds, so the learner can count from it. Every
 "one" heard is a right answer, not only the first. The metronome gives the beat and nothing about the
-bar: on these items L2 clicks every beat, and the lead-in is two beats at every level that has one.
+bar: on these items L2 clicks every beat, and the lead-in is two beats at every level.
 
 ### 3.5 Tempo is a difficulty axis in both directions
 

@@ -1,11 +1,13 @@
 package com.tonic.feature.practice.ui
 
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tonic.core.model.ids.SkillIds
 import com.tonic.core.model.items.Item
@@ -196,6 +198,23 @@ class RhythmAnswerAreaTest {
 
         // Here the position *is* the answer - §3.4's skill is beat induction, and "the third beat you
         // heard" means the same thing from one item to the next.
+        assertEquals("3", answered)
+    }
+
+    @Test
+    fun `every beat of a long downbeat item has a button on screen, and a later one is right too`() {
+        // Four bars, the longest there is. Stacked one per line, everything after the first few beats
+        // was squeezed to nothing.
+        var answered: String? = null
+        render(
+            RhythmQuestion.WhichBeatIsOne(beatsHeard = 16, downbeatPosition = 3, beatsPerBar = 4),
+            onLabelSelected = { answered = it },
+        )
+
+        for (beat in 1..16) {
+            compose.onNodeWithTag("$CHOICE_TAG_PREFIX$beat").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        }
+        compose.onNodeWithTag("${CHOICE_TAG_PREFIX}7").performClick()
         assertEquals("3", answered)
     }
 }

@@ -101,7 +101,8 @@ class M3CompoundAndDownbeatTest {
                         .map { it.tick }
                         .filter { it % Meter.TICKS_PER_BEAT == 0 }
                 assertEquals(if (fade < 4) beats else emptyList(), clicked, "fade $fade seed $seed")
-                assertTrue(item.metronomePlan.countIn.size <= 2, "fade $fade counts in enough to imply a bar")
+                // Two at every level: enough to say how fast the beat is, too few to imply a bar.
+                assertEquals(2, item.metronomePlan.countIn.size, "fade $fade seed $seed")
             }
         }
     }
