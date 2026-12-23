@@ -63,6 +63,11 @@ data class PracticeLoopState(
 data class AnswerFeedback(
     val correct: Boolean,
     val correctLabel: String,
+    /**
+     * Which item this is about. An answer that arrives just after an interruption is not accepted, and
+     * without this the caller would read the *previous* item's feedback as a reply to it.
+     */
+    val itemSeed: Long,
 )
 
 /**
@@ -85,4 +90,7 @@ enum class InterruptionReason {
 
     /** The app was backgrounded (a real `ON_STOP`, not a configuration change). */
     BACKGROUNDED,
+
+    /** Sound moved to an output that tapping cannot be timed on, such as Bluetooth - docs/40-PHASE-4-SPEC.md §4.2. */
+    OUTPUT_ROUTE,
 }

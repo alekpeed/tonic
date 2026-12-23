@@ -95,6 +95,16 @@ class PracticeLoopEngine
         private var itemsCompleted = 0
 
         private var pending: RenderedSlot? = null
+
+        /**
+         * True once [pending] has been answered and is only on screen for its feedback.
+         *
+         * An answer with `autoAdvance = false` leaves the item in place for a second or two, and in that
+         * time a skip, an interruption or a second answer could each reach it. It has had its one
+         * attempt, so none of them may record another, and only the answer's own [proceedToNextItem] may
+         * move past it.
+         */
+        private var pendingAnswered = false
         private var preRendered: Deferred<RenderedSlot?>? = null
         private var replayCountForCurrent = 0
 
@@ -203,7 +213,10 @@ class PracticeLoopEngine
 
             val session = sessionRepository.create(rootSeed, itemsPlanned, now)
             sessionId = requireNotNull(session.id) { "SessionRepository.create must return a persisted id" }
-            _state.update { it.copy(sessionId = sessionId, sessionStartedAt = now, sessionEndsAt = sessionDeadline) }
+            // Replaced whole, not copied: this engine may have been paused, by a block that left the last
+            // session or by the screen being covered before any session began, and a new one is neither.
+            _state.value =
+                PracticeLoopState(sessionId = sessionId, sessionStartedAt = now, sessionEndsAt = sessionDeadline)
 
             beginAudioSession()
             advance()
@@ -249,14 +262,13 @@ class PracticeLoopEngine
                 resumeState.budgetRemainingSeconds
                     ?: ((plan.plannedSlots.size - firstRemaining) * SECONDS_PER_PLANNED_ITEM_ESTIMATE)
             sessionDeadline = now.plusSeconds(remainingSeconds.coerceAtLeast(MIN_RESUMED_BUDGET_SECONDS))
-            _state.update {
-                it.copy(
+            _state.value =
+                PracticeLoopState(
                     sessionId = sessionId,
                     itemsCompleted = itemsCompleted,
                     sessionStartedAt = now,
                     sessionEndsAt = sessionDeadline,
                 )
-            }
 
             beginAudioSession()
             advance()
@@ -271,6 +283,9 @@ class PracticeLoopEngine
         fun onBackgrounded() {
             engineScope.launch { loopMutex.withLock { interrupt(InterruptionReason.BACKGROUNDED) } }
         }
+
+        /** Pauses because sound has moved somewhere tapping cannot be timed. The current item is discarded. */
+        suspend fun pauseForOutputRoute() = loopMutex.withLock { interrupt(InterruptionReason.OUTPUT_ROUTE) }
 
         /** Continues after any pause. A no-op unless the loop is actually paused. */
         suspend fun resumeAfterPause() =
@@ -287,6 +302,7 @@ class PracticeLoopEngine
             nextItemIndex = 0
             itemsCompleted = 0
             pending = null
+            pendingAnswered = false
             preRendered = null
             replayCountForCurrent = 0
             lastScoredPlannedIndex = -1
@@ -350,11 +366,21 @@ class PracticeLoopEngine
             _state.update { it.copy(currentItem = null, currentSkillId = null, isPaused = true) }
         }
 
-        /** Stops audio and records the pending item as abandoned, if there is one. Leaves the queue untouched. */
+        /**
+         * Stops audio and records the pending item as abandoned, if there is one and it was not already
+         * answered. Leaves the queue untouched.
+         */
         private fun discardPending() {
+            // Whatever was being withheld behind an explanation goes with its item. Left here, dismissing
+            // the explanation later would play a question nobody can answer.
+            heldBuffer = null
             val current = pending ?: return
             audioPlayer.stop()
             pending = null
+            if (pendingAnswered) {
+                pendingAnswered = false
+                return
+            }
             val attempt =
                 buildAttempt(current, responseLabel = null, correct = false, isAbandoned = true, latencyMs = 0)
             enqueuePersist { attemptRepository.record(attempt) }
@@ -408,6 +434,7 @@ class PracticeLoopEngine
             sungCents: Int? = null,
         ) = loopMutex.withLock {
             val current = pending ?: return@withLock
+            if (pendingAnswered) return@withLock
             val correctLabel = PracticeItems.correctLabel(current.item)
             // Not `responseLabel == correctLabel`: M12.PREDICT_TRIAD scores a mismatch without
             // requiring its direction (docs/20-PHASE-2-SPEC.md §8.1 decision 3). Identical to equality
@@ -433,9 +460,10 @@ class PracticeLoopEngine
 
             itemsCompleted++
             current.plannedIndex?.let { lastScoredPlannedIndex = it }
+            pendingAnswered = true
             _state.update {
                 it.copy(
-                    lastFeedback = AnswerFeedback(correct, correctLabel),
+                    lastFeedback = AnswerFeedback(correct, correctLabel, current.item.seed),
                     itemsCompleted = itemsCompleted,
                 )
             }
@@ -475,6 +503,7 @@ class PracticeLoopEngine
             require(item is Item.RhythmItem && item.question is RhythmQuestion.TapItBack) {
                 "submitTaps is for production rhythm items; ${item::class.simpleName} is answered with a label"
             }
+            if (pendingAnswered) return@withLock
 
             val score =
                 RhythmScorer.scoreRelative(
@@ -511,9 +540,11 @@ class PracticeLoopEngine
 
             itemsCompleted++
             current.plannedIndex?.let { lastScoredPlannedIndex = it }
+            pendingAnswered = true
             _state.update {
                 it.copy(
-                    lastFeedback = AnswerFeedback(score.isCorrect, RhythmQuestion.TapItBack.TAPPED),
+                    lastFeedback =
+                        AnswerFeedback(score.isCorrect, RhythmQuestion.TapItBack.TAPPED, current.item.seed),
                     lastRhythmScore = score,
                     itemsCompleted = itemsCompleted,
                 )
@@ -603,6 +634,21 @@ class PracticeLoopEngine
             }
 
         /**
+         * Plays the unanswered item on screen from its beginning, for a learner returning to it from the
+         * help screen. Returns whether there was one.
+         *
+         * Not counted as a replay, for [releaseHeldPlayback]'s reason: opening the help is not asking to
+         * hear the question again.
+         */
+        suspend fun restartPlayback(): Boolean =
+            loopMutex.withLock {
+                val current = pending ?: return@withLock false
+                if (pendingAnswered) return@withLock false
+                audioPlayer.play(current.buffer)
+                true
+            }
+
+        /**
          * docs/02-PEDAGOGY.md §6: "On an incorrect answer, the app replays the target note in its tonal
          * context, then plays the note the learner chose, then the target again. Discrimination is
          * trained by contrast, not by being told a label." Deliberately bypasses [replay] rather than
@@ -654,8 +700,9 @@ class PracticeLoopEngine
             loopMutex.withLock {
                 // An interruption may have landed between the answer and this call - it already stopped
                 // playback and persisted resume state, so advancing now would restart audio the user
-                // can't hear.
-                if (!_state.value.isPaused) advance()
+                // can't hear. The learner may even have continued since, in which case the item on screen
+                // is a new one, and moving past it would drop it unanswered.
+                if (!_state.value.isPaused && pendingAnswered) advance()
             }
 
         /**
@@ -666,7 +713,8 @@ class PracticeLoopEngine
          */
         suspend fun abandonCurrentItem() =
             loopMutex.withLock {
-                if (pending == null) return@withLock
+                // Nothing to abandon once it is answered; the answer is already on its way to the next.
+                if (pending == null || pendingAnswered) return@withLock
                 discardPending()
                 advance()
             }
@@ -845,6 +893,7 @@ class PracticeLoopEngine
 
         private suspend fun advance() {
             pending = null
+            pendingAnswered = false
             // Await the in-flight pre-render *first*. That coroutine mutates `queue`, `nextItemIndex`
             // and `history`, none of which are thread-safe, and [applyPendingAdaptations] can mutate
             // `queue` too (a newly reached mastery queues independence probes via `addFirst`). Applying
