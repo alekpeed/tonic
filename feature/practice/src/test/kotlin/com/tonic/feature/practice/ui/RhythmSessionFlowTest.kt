@@ -45,7 +45,7 @@ class RhythmSessionFlowTest {
     private suspend fun PracticeFixture.await(condition: (PracticeUiState) -> Boolean): PracticeUiState =
         withTimeout(TIMEOUT_MS) { viewModel.uiState.first(condition) }
 
-    private suspend fun PracticeFixture.master(vararg skills: SkillId) =
+    private suspend fun PracticeFixture.master(skills: List<SkillId>) =
         skills.forEach { skillStateRepository.update(DebugMasterySeeder.masteredStateFor(it, Instant.EPOCH)) }
 
     /** Longer than an item takes to play and open for tapping, so what has not happened by then will not. */
@@ -192,10 +192,12 @@ class RhythmSessionFlowTest {
                 val fixture = PracticeFixture(calibrated, track = track, route = route)
                 fixture.now = Instant.EPOCH + Duration.ofDays(3_650)
                 fixture.master(
-                    SkillIds.M2_DEG_SET_1,
-                    SkillIds.M3_BEAT_FIND,
-                    SkillIds.M3_DOWNBEAT,
-                    SkillIds.M3_BEAT_DIV,
+                    listOf(
+                        SkillIds.M2_DEG_SET_1,
+                        SkillIds.M3_BEAT_FIND,
+                        SkillIds.M3_DOWNBEAT,
+                        SkillIds.M3_BEAT_DIV,
+                    ),
                 )
                 fixture.startPastIntro()
                 fixture.viewModel.onAppBackgrounded()
