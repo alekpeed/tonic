@@ -1,5 +1,8 @@
 package com.tonic.feature.practice.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -78,6 +81,31 @@ class IntroDispatchTest {
         render(IntroKind.MIXED_MODE)
         compose.onNodeWithTag("mixed_intro_start").assertExists()
         compose.onNodeWithTag("m2_intro_start").assertDoesNotExist()
+    }
+
+    @Test
+    fun `each rhythm task shape gets its own explanation, not the major one`() {
+        // One test, three kinds: setContent may only be called once per rule.
+        var kind by mutableStateOf(IntroKind.RHYTHM_TAP)
+        compose.setContent {
+            TonicTheme {
+                IntroForKind(
+                    kind = kind,
+                    answerLabel = "3",
+                    answerRevealed = false,
+                    onPlayExample = {},
+                    onRevealAnswer = {},
+                    onStart = {},
+                )
+            }
+        }
+        for (shape in listOf(IntroKind.RHYTHM_TAP, IntroKind.RHYTHM_CHOICE, IntroKind.RHYTHM_DOWNBEAT)) {
+            kind = shape
+            compose.waitForIdle()
+            compose.onNodeWithTag("rhythm_intro_${shape.name}").assertExists()
+            compose.onNodeWithTag("rhythm_intro_start").assertExists()
+            compose.onNodeWithTag("m2_intro_start").assertDoesNotExist()
+        }
     }
 
     @Test

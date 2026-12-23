@@ -29,6 +29,9 @@ class ModuleIntroKindTest {
                     node.id.raw.startsWith("M11.") -> IntroKind.M11
                     node.id.raw.startsWith("M10.") -> IntroKind.M10
                     node.id.raw.startsWith("M9.") -> IntroKind.M9
+                    node.id == SkillIds.M3_DOWNBEAT -> IntroKind.RHYTHM_DOWNBEAT
+                    node.id.raw.startsWith("M3.") && node.id.raw.endsWith("_RECOG") -> IntroKind.RHYTHM_CHOICE
+                    node.id.raw.startsWith("M3.") -> IntroKind.RHYTHM_TAP
                     else -> IntroKind.M2
                 }
             assertEquals(expected, moduleIntroKindFor(node.id), "wrong explanation for ${node.id.raw}")

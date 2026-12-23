@@ -28,6 +28,8 @@ data class PracticeUiState(
     val correctDegree: ScaleDegree? = null,
     /** False while audio is still playing (docs/08-UI-SPEC.md §3's `disabled` state) or while feedback for the previous answer is still resolving. */
     val inputEnabled: Boolean = false,
+    /** True from the moment an answer goes in until the next item: the feedback is showing, and there is nothing to skip. */
+    val isAnswered: Boolean = false,
     val isFinished: Boolean = false,
     val isLoading: Boolean = true,
     /** The current session's persisted id, once known - `summary/{sessionId}`'s own nav argument. */
@@ -146,9 +148,10 @@ data class PracticeUiState(
     /**
      * Why tapping is unavailable, when it is — docs/40-PHASE-4-SPEC.md §4.2 and §4.3.
      *
-     * Non-null means no session started at all. §4.2 asks for "an actual mode change" rather than a
-     * dismissible warning, so this is not a banner over a running session: it replaces it, and the
-     * screen offers the ways out instead.
+     * Non-null means nothing is running: either no session started, or one was paused because tapping
+     * stopped being possible part-way. §4.2 asks for "an actual mode change" rather than a dismissible
+     * warning, so this is not a banner over a running session: it replaces it, and the screen offers the
+     * ways out instead.
      */
     val productionBlock: BlockReason? = null,
     /**
@@ -232,4 +235,13 @@ enum class IntroKind {
 
     /** Mixed mode — that the mode stops being announced, and why the ladder grew to ten buttons. */
     MIXED_MODE,
+
+    /** Rhythm, tapped back — which time through is the learner's turn. */
+    RHYTHM_TAP,
+
+    /** Rhythm, picked out — which of the rhythms that follow is number one. */
+    RHYTHM_CHOICE,
+
+    /** `M3.DOWNBEAT` — what "one" is, how to hear it, and where to count from. */
+    RHYTHM_DOWNBEAT,
 }

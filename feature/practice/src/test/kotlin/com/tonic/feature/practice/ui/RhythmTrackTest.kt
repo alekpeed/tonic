@@ -89,7 +89,9 @@ class RhythmTrackTest {
             // The tap window is open for exactly as long as the backing plays, so the fake has to take
             // some time over it or there is no interval in which a tap can be entered.
             fixture.audioPlayer.playbackDurationMs = BACKING_MS
-            fixture.viewModel.startIfNeeded()
+            // Past the explanation, as a learner is. This used to skip that and pass anyway, because the
+            // tap window opened and closed underneath it.
+            fixture.startPastIntro()
 
             val listening =
                 withTimeout(TIMEOUT_MS) {

@@ -176,6 +176,19 @@
 
     <!-- Rhythm, docs/40-PHASE-4-SPEC.md §7. "Rhythm" rather than "figure" or "pattern position":
          docs/11-ONBOARDING-CLARITY.md forbids naming a thing the app has not explained. -->
+    <string name="rhythm_tap_intro_title">Tap it back</string>
+    <string name="rhythm_tap_intro_listen">First you\'ll hear some clicks, then a rhythm. This time, just listen.</string>
+    <string name="rhythm_tap_intro_your_turn">Then the clicks come round again without the rhythm. That\'s your turn: wait for the clicks to lead you in, then tap the rhythm where it was. The first ones are only a steady beat.</string>
+    <string name="rhythm_tap_intro_clicks_fade">You don\'t have to be exact, just close. As you get better you\'ll hear fewer clicks, until you\'re keeping the beat yourself.</string>
+    <string name="rhythm_choice_intro_title">Which one did you hear?</string>
+    <string name="rhythm_choice_intro_what_you_hear">You\'ll hear one rhythm, then a short gap, then two or three more rhythms one after another. One of those is the same as the first.</string>
+    <string name="rhythm_choice_intro_numbers">Tap its number. The first rhythm after the gap is 1, the next is 2, and so on. There\'s nothing to tap along to here.</string>
+    <string name="rhythm_downbeat_intro_title">Find \"one\"</string>
+    <string name="rhythm_downbeat_intro_groups">The beats in music come in groups, often of three or four. The beat that starts each group is called \"one\".</string>
+    <string name="rhythm_downbeat_intro_what_you_hear">You\'ll hear two clicks to set the speed, then a short rhythm that keeps going round. It can start partway through a group, so the first note isn\'t always \"one\".</string>
+    <string name="rhythm_downbeat_intro_listen_for">Listen for the note with the longest space after it. That one is \"one\".</string>
+    <string name="rhythm_downbeat_intro_counting">Now count the beats, starting from the first note and not the clicks. Count beats where nothing plays, too. Tap the number \"one\" landed on. It comes round more than once, and any of them is right.</string>
+    <string name="rhythm_intro_start">Start practicing</string>
     <string name="practice_rhythm_tap_prompt">Tap the rhythm here</string>
     <string name="practice_rhythm_tap_counted">%1$d taps</string>
     <string name="practice_rhythm_tap_surface_description">Tapping area. Tap along with the rhythm you heard.</string>

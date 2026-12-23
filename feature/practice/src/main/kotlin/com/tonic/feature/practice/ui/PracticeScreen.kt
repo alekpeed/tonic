@@ -78,7 +78,7 @@ fun PracticeScreen(
         if (uiState.isFinished && sessionId != null) onSessionComplete(sessionId)
     }
 
-    BackgroundingObserver(onBackgrounded = viewModel::onAppBackgrounded)
+    BackgroundingObserver(onBackgrounded = viewModel::onAppBackgrounded, onShown = viewModel::onScreenShown)
 
     // Above every other state: docs/11-ONBOARDING-CLARITY.md §1 requires this before the first item
     // plays, and §5 makes it recallable at any point afterwards.
@@ -115,25 +115,26 @@ fun PracticeScreen(
         return
     }
 
-    if (uiState.isPaused) {
-        PausedState(
-            onContinue = viewModel::onResumeFromPause,
-            onExit = { viewModel.onExitSession(onExitToHome) },
-        )
-        return
-    }
-
     val block = uiState.productionBlock
     if (block != null) {
         // docs/40-PHASE-4-SPEC.md §4.2: "not a warning the user can dismiss into a broken experience -
-        // an actual mode change." No session was planned and none starts from here; the two ways out
-        // are the two things that actually help.
+        // an actual mode change." Nothing is running underneath: the two ways out are the two things that
+        // actually help, and either one clears this on its own once it works.
         ProductionBlocked(
             reason = block,
             hasRecognitionAlternative = uiState.recognitionAlternative != null,
             onCalibrate = onOpenCalibration,
             onPracticeRecognition = viewModel::onPracticeRecognitionInstead,
-            onExit = onExitToHome,
+            onExit = { viewModel.onExitSession(onExitToHome) },
+        )
+        return
+    }
+
+    // After the block, not before it: a block pauses a running session, and it is the block that says why.
+    if (uiState.isPaused) {
+        PausedState(
+            onContinue = viewModel::onResumeFromPause,
+            onExit = { viewModel.onExitSession(onExitToHome) },
         )
         return
     }
@@ -163,7 +164,10 @@ fun PracticeScreen(
  * that owns the item already survives one. Only a genuine background transition discards.
  */
 @Composable
-private fun BackgroundingObserver(onBackgrounded: () -> Unit) {
+private fun BackgroundingObserver(
+    onBackgrounded: () -> Unit,
+    onShown: () -> Unit,
+) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     DisposableEffect(lifecycleOwner, context) {
@@ -172,6 +176,7 @@ private fun BackgroundingObserver(onBackgrounded: () -> Unit) {
                 if (event == Lifecycle.Event.ON_STOP && context.findActivity()?.isChangingConfigurations != true) {
                     onBackgrounded()
                 }
+                if (event == Lifecycle.Event.ON_START) onShown()
             }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -490,6 +495,8 @@ internal fun IntroForKind(
                 onRevealAnswer = onRevealAnswer,
                 onStart = onStart,
             )
+        IntroKind.RHYTHM_TAP, IntroKind.RHYTHM_CHOICE, IntroKind.RHYTHM_DOWNBEAT ->
+            RhythmIntroContent(kind = kind, onStart = onStart)
         // NONE reaches here only through onOpenIntro's recall on a node with no explanation of its
         // own, where the major screen is the right thing to show: it is the one that explains the task
         // shape every recognition node shares.
@@ -649,6 +656,7 @@ internal fun PracticeContent(
             }
             TextButton(
                 onClick = onSkip,
+                enabled = !uiState.isAnswered,
                 modifier = Modifier.testTag("skip_button"),
             ) {
                 Text(

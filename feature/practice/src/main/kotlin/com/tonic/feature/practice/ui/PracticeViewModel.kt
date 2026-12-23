@@ -20,11 +20,12 @@ import com.tonic.core.model.ids.SkillId
 import com.tonic.core.model.ids.SkillIds
 import com.tonic.core.model.items.AnswerAlphabet
 import com.tonic.core.model.items.Item
+import com.tonic.core.model.items.RhythmMode
 import com.tonic.core.model.music.AudiatedPitch
 import com.tonic.core.model.music.ScaleDegree
 import com.tonic.core.model.music.SungAnswer
 import com.tonic.core.model.music.UnclearReason
-import com.tonic.core.model.rhythm.AudioOutputRoute
+import com.tonic.core.model.rhythm.BlockReason
 import com.tonic.core.model.rhythm.ProductionGate
 import com.tonic.core.model.rhythm.ProductionReadiness
 import com.tonic.core.model.rhythm.RhythmQuestion
@@ -35,6 +36,7 @@ import com.tonic.core.model.state.PracticeTrack
 import com.tonic.core.model.time.Clock
 import com.tonic.core.ui.components.PlaybackPhase
 import com.tonic.core.ui.labels.displayLabel
+import com.tonic.feature.practice.engine.AnswerFeedback
 import com.tonic.feature.practice.engine.PracticeItems
 import com.tonic.feature.practice.engine.PracticeLoopEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,6 +48,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -102,6 +105,19 @@ class PracticeViewModel
         private var skipNoticeJob: Job? = null
         private var timeTickerJob: Job? = null
         private var started = false
+
+        /** Whether [observeEngineAndSettings] is running. One set of collectors serves every session on this screen. */
+        private var observing = false
+
+        /** What to start once tapping becomes possible, when a block stopped it before it began. */
+        private var pendingStart: (suspend () -> Unit)? = null
+
+        /**
+         * Whether Practice is what the learner is looking at. The view model outlives being covered by
+         * the calibration screen, and a session that started itself under that screen the moment a
+         * measurement was stored would play its first item to nobody.
+         */
+        private var onScreen = true
 
         /**
          * Explanation kinds already put on screen during this visit to Practice — the *only* thing
@@ -168,6 +184,7 @@ class PracticeViewModel
         fun startIfNeeded() {
             if (started) return
             started = true
+            watchProductionGate()
             viewModelScope.launch {
                 // No explanation is decided here, deliberately. It is decided by
                 // [shouldHoldPlaybackFor] when the loop actually reaches an item, which is the only
@@ -179,13 +196,13 @@ class PracticeViewModel
                 // docs/10-TESTING.md §11: "force stop mid-session -> resume offered, no data loss." An
                 // interrupted session is offered back rather than silently replaced with a fresh one -
                 // starting fresh would strand its resume row and re-plan work the user already did.
-                val resumable = sessionRepository.findResumable()
+                // This track's own session only - see SessionRepository.findResumable.
+                val resumable = sessionRepository.findResumable(track)
                 if (resumable?.resumeState != null) {
                     _uiState.update { it.copy(isLoading = false, resumableSession = resumable) }
                     return@launch
                 }
-                if (blockProductionSessionIfNeeded()) return@launch
-                beginFreshSession()
+                beginUnlessBlocked()
             }
         }
 
@@ -206,32 +223,119 @@ class PracticeViewModel
          * Recognition nodes are never blocked. Tapping is what needs the calibration and the route;
          * listening needs neither, which is exactly why §4.2 offers it as the alternative.
          *
-         * @return true if the session was blocked and must not start.
+         * A resumed session goes through here too. It was once a way around the gate: interrupted on the
+         * speaker and continued on Bluetooth, it carried on scoring taps nothing could time.
+         *
+         * @param tapping whether what is about to start asks the learner to tap.
+         * @param start run now, or kept in [pendingStart] until tapping becomes possible.
          */
-        private suspend fun blockProductionSessionIfNeeded(): Boolean {
-            if (track != PracticeTrack.RHYTHM) return false
+        private suspend fun startUnlessBlocked(
+            tapping: Boolean,
+            start: suspend () -> Unit,
+        ) {
+            val reason = blockReason().takeIf { tapping }
+            if (reason == null) {
+                pendingStart = null
+                start()
+            } else {
+                pendingStart = start
+                showBlock(reason)
+            }
+        }
+
+        /** [beginFreshSession], through the gate. */
+        private suspend fun beginUnlessBlocked() {
+            val (node, _) = resolveSessionStart()
+            startUnlessBlocked(needsTapping(node.skillId)) { beginFreshSession() }
+        }
+
+        /** Why tapping cannot be timed right now, or null if it can. */
+        private fun blockReason(): BlockReason? =
+            when (
+                val readiness =
+                    ProductionGate.evaluate(
+                        route = routeMonitor.route.value,
+                        calibratedSlots = gateSettings.rhythmCalibrations.calibratedSlots,
+                    )
+            ) {
+                is ProductionReadiness.Ready -> null
+                is ProductionReadiness.Blocked -> readiness.reason
+            }
+
+        private fun needsTapping(skillId: SkillId): Boolean =
+            PracticeTrack.of(skillId) == PracticeTrack.RHYTHM && !SkillGraph.usesRecognitionMastery(skillId)
+
+        private suspend fun showBlock(reason: BlockReason) {
             val states = skillStateRepository.observeAll().first()
-            val mastered = { id: SkillId -> states[id]?.masteryState == MasteryState.MASTERED }
-            val node = SkillGraph.currentRhythmNodeFor(mastered)
-            if (SkillGraph.usesRecognitionMastery(node)) return false
-
-            val readiness =
-                ProductionGate.evaluate(
-                    route = routeMonitor.route.value,
-                    calibratedSlots = gateSettings.rhythmCalibrations.calibratedSlots,
-                )
-            if (readiness !is ProductionReadiness.Blocked) return false
-
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    productionBlock = readiness.reason,
+                    productionBlock = reason,
                     // §4.2's "offering recognition exercises instead", resolved now so the screen can
                     // say whether there is one rather than offering a button that might lead nowhere.
-                    recognitionAlternative = SkillGraph.currentRhythmRecognitionNodeFor(mastered),
+                    recognitionAlternative =
+                        SkillGraph.currentRhythmRecognitionNodeFor { id ->
+                            states[id]?.masteryState == MasteryState.MASTERED
+                        },
                 )
             }
-            return true
+        }
+
+        /**
+         * Follows the output route and the stored calibrations for as long as this screen exists.
+         *
+         * The gate is checked before a session starts, and both of its inputs can change afterwards:
+         * headphones connect half-way through, or the learner goes and calibrates because the block told
+         * them to. Checked only once, the first scored taps nothing could time and the second left the
+         * block on screen after it had been dealt with.
+         */
+        private fun watchProductionGate() {
+            viewModelScope.launch {
+                combine(routeMonitor.route, settingsRepository.settings) { _, settings -> settings }
+                    .collect { settings ->
+                        gateSettings = settings
+                        onGateChanged()
+                    }
+            }
+        }
+
+        private suspend fun onGateChanged() {
+            if (!onScreen) return
+            val reason = blockReason()
+            val shown = _uiState.value.productionBlock
+            when {
+                reason == null && shown != null -> {
+                    // Nothing pending means a running session was paused by the block. It stays paused:
+                    // the learner says when to go on, as after any other interruption.
+                    val start = pendingStart
+                    pendingStart = null
+                    _uiState.update {
+                        it.copy(productionBlock = null, recognitionAlternative = null, isLoading = start != null)
+                    }
+                    start?.invoke()
+                }
+
+                reason != null && shown != null -> _uiState.update { it.copy(productionBlock = reason) }
+
+                reason != null && isTapped(_uiState.value.item) -> blockRunningSession(reason)
+            }
+        }
+
+        /** Stops a session that has reached something the learner cannot currently tap. */
+        private suspend fun blockRunningSession(reason: BlockReason) {
+            phaseJob?.cancel()
+            // The block first, so the plain "paused" screen does not flash up before the reason does.
+            showBlock(reason)
+            engine.pauseForOutputRoute()
+        }
+
+        private fun isTapped(item: Item?): Boolean =
+            item is Item.RhythmItem && item.question is RhythmQuestion.TapItBack
+
+        /** Practice is in front of the learner again, perhaps back from the calibration screen a block sent them to. */
+        fun onScreenShown() {
+            onScreen = true
+            viewModelScope.launch { onGateChanged() }
         }
 
         /**
@@ -242,7 +346,8 @@ class PracticeViewModel
          */
         fun onPracticeRecognitionInstead() {
             val node = _uiState.value.recognitionAlternative ?: return
-            _uiState.update { it.copy(productionBlock = null, isLoading = true) }
+            pendingStart = null
+            _uiState.update { it.copy(productionBlock = null, isPaused = false, isLoading = true) }
             viewModelScope.launch { beginFreshSession(forcedNode = node) }
         }
 
@@ -300,10 +405,18 @@ class PracticeViewModel
         /** The user accepted the resume offer — continue the interrupted session from its stored plan. */
         fun onResumeSession() {
             val session = _uiState.value.resumableSession ?: return
+            val resumeState = session.resumeState ?: return
             _uiState.update { it.copy(resumableSession = null, isLoading = true) }
+            // What the session was *about*. A review that needs tapping is caught when it comes up.
+            val tapsAhead =
+                resumeState.plan.plannedSlots
+                    .drop(resumeState.completedSlotIndex + 1)
+                    .any { !it.isReview && needsTapping(it.skillId) }
             viewModelScope.launch {
-                engine.resume(session, holdPlaybackFor = ::shouldHoldPlaybackFor)
-                observeEngineAndSettings()
+                startUnlessBlocked(tapsAhead) {
+                    engine.resume(session, holdPlaybackFor = ::shouldHoldPlaybackFor)
+                    observeEngineAndSettings()
+                }
             }
         }
 
@@ -317,8 +430,7 @@ class PracticeViewModel
             _uiState.update { it.copy(resumableSession = null, isLoading = true) }
             viewModelScope.launch {
                 session.id?.let { sessionRepository.complete(it, session.completedItemCount, clock.now()) }
-                if (blockProductionSessionIfNeeded()) return@launch
-                beginFreshSession()
+                beginUnlessBlocked()
             }
         }
 
@@ -387,6 +499,7 @@ class PracticeViewModel
          */
         fun onIntroDismissed() {
             val kind = _uiState.value.introKind
+            val item = _uiState.value.item
             _uiState.update { it.copy(showIntro = false, introAnswerRevealed = false) }
             viewModelScope.launch {
                 // The item was prepared but deliberately not played while the screen was up. This is
@@ -396,6 +509,10 @@ class PracticeViewModel
                     // The playback captions started with the (silent) item; the learner is only now
                     // hearing it, so they restart from zero or they narrate the wrong moment.
                     _uiState.value.item?.let(::runPlaybackPhaseTimer)
+                } else if (item is Item.RhythmItem && engine.restartPlayback()) {
+                    // Opening the help stopped this item where it stood, and a rhythm cannot be answered
+                    // from the middle. Back to its beginning.
+                    runRhythmPhaseTimer(item)
                 }
                 // Only the sung screen is once-ever, so it is the only one with anything to record.
                 if (kind == IntroKind.SUNG) settingsRepository.setSungResponseIntroSeen(true)
@@ -411,6 +528,9 @@ class PracticeViewModel
          * with, which is how recall on an `M12` item once produced the major-recognition screen.
          */
         fun onOpenIntro() {
+            // A rhythm item runs on a clock: left alone, its tap window would open and close behind the
+            // help screen and score an answer nobody gave. onIntroDismissed starts it over.
+            if (_uiState.value.item is Item.RhythmItem) phaseJob?.cancel()
             audioPlayer.stop()
             val currentKind =
                 engine.state.value.currentSkillId
@@ -449,6 +569,7 @@ class PracticeViewModel
          * launching here, because `viewModelScope` is itself about to be torn down.
          */
         fun onAppBackgrounded() {
+            onScreen = false
             if (!started) return
             engine.onBackgrounded()
         }
@@ -522,6 +643,8 @@ class PracticeViewModel
 
         private fun observeEngineAndSettings() {
             startTimeTicker()
+            if (observing) return
+            observing = true
             viewModelScope.launch {
                 settingsRepository.settings.collect { settings ->
                     gateSettings = settings
@@ -583,6 +706,7 @@ class PracticeViewModel
                             // Taps belong to the item they were entered for. Carrying them across
                             // would score one pattern with another pattern's performance.
                             tapCount = if (itemChanged) 0 else it.tapCount,
+                            isAnswered = if (itemChanged) false else it.isAnswered,
                             // Feedback belongs to the attempt it describes. Carrying it across would
                             // show one pattern's taps under the next pattern.
                             lastRhythmScore = if (itemChanged) null else it.lastRhythmScore,
@@ -603,9 +727,28 @@ class PracticeViewModel
                         )
                     }
                     if (itemChanged) {
-                        loopState.currentItem?.let(::runPlaybackPhaseTimer)
+                        // Whatever the last item's clock was doing is over, including when there is no
+                        // next item because the session paused. Left running, a paused rhythm item went
+                        // on to play its backing and score the silence.
+                        phaseJob?.cancel()
+                        loopState.currentItem?.let { startItem(it) }
                     }
                 }
+            }
+        }
+
+        private suspend fun startItem(item: Item) {
+            val reason = blockReason().takeIf { isTapped(item) }
+            when {
+                // The route can change while the learner is on listening items, or a review can bring up
+                // a tapped one, so this is checked on arrival as well as at the start.
+                reason != null -> blockRunningSession(reason)
+
+                // Silent behind an explanation, and its clock waits with it - see onIntroDismissed. The
+                // other item types only open a ladder nobody can reach yet; this one would score it.
+                item is Item.RhythmItem && _uiState.value.showIntro -> Unit
+
+                else -> runPlaybackPhaseTimer(item)
             }
         }
 
@@ -714,28 +857,23 @@ class PracticeViewModel
          * those four. What this owes is the fourth: taps in milliseconds from the moment the pattern
          * began.
          *
-         * ⚠️ **The origin ignores output latency, and that is a known gap rather than an oversight.**
-         * §4.1 is explicit that the interval between `play()` being called and the sound being heard
-         * is tens of milliseconds and enough to score a well-timed learner as rushing.
-         * `PlaybackTimebaseSource` exists to close it and `RhythmCalibration` exists to measure it, and
-         * neither is consumed here: the calibration screen is not built, so the constant is absent for
-         * every learner, and a timebase reading taken the instant playback starts is either null or
-         * left over from the previous track. Reading a stale one would place the origin far in the
-         * past, which is worse than the offset it would be correcting. Until the calibration screen
-         * lands, tapping is honest at the forgiving end of `TIMING_TOLERANCE` — L0's window is a
-         * quarter of a beat, 150 ms at 100 BPM — and progressively less so as it tightens.
+         * The origin is when `play()` was called, not when the backing was heard. The difference is tens of
+         * milliseconds of output latency, and the calibration constant is what removes it: calibration is
+         * measured from the same instant, so the constant holds that latency as well as the learner's own
+         * lag (docs/40-PHASE-4-SPEC.md §7.6).
          */
         private suspend fun submitTaps() {
             val origin = tapOriginUptimeMs ?: return
             val relative = taps.map { (it - origin).toDouble() }
-            _uiState.update { it.copy(inputEnabled = false) }
+            val item = _uiState.value.item ?: return
+            _uiState.update { it.copy(inputEnabled = false, isAnswered = true) }
 
             engine.submitTaps(
                 tapTimesMs = relative,
                 calibrationOffsetMs = calibrationOffsetMs(),
                 autoAdvance = false,
             )
-            val feedback = engine.state.value.lastFeedback ?: return
+            val feedback = feedbackFor(item) ?: return
             _uiState.update {
                 it.copy(
                     correctAnswerLabel = feedback.correctLabel,
@@ -755,13 +893,20 @@ class PracticeViewModel
         }
 
         /**
-         * The learner's measured tap latency for the route they are on, or zero when they have none.
+         * How [item] was scored, or null if the answer was not accepted - an interruption got there
+         * first. There is then nothing to show and nothing to move on from.
+         */
+        private fun feedbackFor(item: Item): AnswerFeedback? =
+            engine.state.value.lastFeedback
+                ?.takeIf { it.itemSeed == item.seed }
+
+        /**
+         * The learner's measured tap latency for the output they are on now.
          *
-         * Zero is the honest reading of "never calibrated", not a default worth having: §4.3 derives
-         * this from the learner's own taps and there is no screen yet to run that. See [submitTaps].
+         * Zero only if there is none, which the production gate stops from being tapped on at all.
          */
         private fun calibrationOffsetMs(): Double =
-            gateSettings.rhythmCalibrations.forRoute(AudioOutputRoute.SPEAKER)?.offsetMs ?: 0.0
+            gateSettings.rhythmCalibrations.forRoute(routeMonitor.route.value)?.offsetMs ?: 0.0
 
         /**
          * One tap — docs/40-PHASE-4-SPEC.md §7.2.
@@ -864,6 +1009,7 @@ class PracticeViewModel
                 it.copy(
                     selectedDegree = degree,
                     inputEnabled = false,
+                    isAnswered = true,
                     sungCapture = SungCaptureState.IDLE,
                     lastSungCents = sungCents,
                 )
@@ -876,7 +1022,7 @@ class PracticeViewModel
                     inputMethod = inputMethod,
                     sungCents = sungCents,
                 )
-                val feedback = engine.state.value.lastFeedback ?: return@launch
+                val feedback = feedbackFor(item) ?: return@launch
                 val correctDegree = item.activeDegrees.first { it.canonicalLabel == feedback.correctLabel }
                 // docs/20-PHASE-2-SPEC.md §5.4: at M10.MIXED_MODE the mode is withheld until here and
                 // then stated. Null everywhere else, where naming a mode the learner was already told
@@ -1034,11 +1180,12 @@ class PracticeViewModel
          */
         fun onLabelSelected(label: String) {
             if (!_uiState.value.inputEnabled) return
+            val item = _uiState.value.item ?: return
             // Read before the update below, and carried onto the attempt without being consulted:
             // docs/30-PHASE-3-SPEC.md §5.4's "both are recorded; the button answer is what scores."
             // [label] decides `correct`; this only ever lands in a column.
             val audiated = _uiState.value.audiatedPitch
-            _uiState.update { it.copy(selectedAnswerLabel = label, inputEnabled = false) }
+            _uiState.update { it.copy(selectedAnswerLabel = label, inputEnabled = false, isAnswered = true) }
 
             viewModelScope.launch {
                 engine.submitAnswer(
@@ -1053,7 +1200,7 @@ class PracticeViewModel
                     inputMethod = InputMethod.TAP,
                     sungCents = audiated?.centsFromStated,
                 )
-                val feedback = engine.state.value.lastFeedback ?: return@launch
+                val feedback = feedbackFor(item) ?: return@launch
                 _uiState.update { it.copy(correctAnswerLabel = feedback.correctLabel) }
                 if (_uiState.value.hapticsEnabled) _hapticEvents.tryEmit(Unit)
 
@@ -1063,11 +1210,30 @@ class PracticeViewModel
             }
         }
 
+        /**
+         * A rhythm item that is still sounding, or that is waiting for taps, starts over from the top. Its
+         * clock is tied to what is playing: replaying over an open tap window cut the backing short, and
+         * the loop took that for the end of the window and scored whatever had been tapped by then.
+         */
         fun onReplay() {
-            viewModelScope.launch { engine.replay() }
+            val state = _uiState.value
+            val item = state.item
+            if (item !is Item.RhythmItem) {
+                viewModelScope.launch { engine.replay() }
+                return
+            }
+            if (state.isAnswered) return
+            val startsOver = isTapped(item) || state.phase != PlaybackPhase.AWAITING_ANSWER
+            if (startsOver) phaseJob?.cancel()
+            viewModelScope.launch {
+                engine.replay()
+                if (startsOver) runRhythmPhaseTimer(item)
+            }
         }
 
         fun onSkip() {
+            // An answered item is already on its way to the next one.
+            if (_uiState.value.isAnswered) return
             phaseJob?.cancel()
             skipNoticeJob?.cancel()
             skipNoticeJob =
@@ -1122,10 +1288,15 @@ class PracticeViewModel
                 )
 
             val now = clock.now()
+            // This track's reviews only, since whether a session mixes the two is undecided (§10 q3), and
+            // tapped ones only while tapping works - a listening session chosen because of a block must
+            // not then ask for taps.
+            val canTap = blockReason() == null
             val dueReviews =
                 skillStateRepository
                     .dueForReview(now)
-                    .filter { it != currentNodeId }
+                    .filter { it != currentNodeId && PracticeTrack.of(it) == track }
+                    .filter { canTap || !needsTapping(it) }
                     .mapNotNull { id ->
                         val state = states[id] ?: return@mapNotNull null
                         DueReview(skillId = id, dueAt = state.fsrs.due ?: now, axisLevels = state.axisLevels)
@@ -1238,6 +1409,12 @@ internal fun moduleIntroKindFor(skillId: SkillId): IntroKind =
         in SkillGraph.m11Nodes.map { it.id } -> IntroKind.M11
         in SkillGraph.m10Nodes.map { it.id } -> IntroKind.M10
         in SkillGraph.m9Nodes.map { it.id } -> IntroKind.M9
+        SkillIds.M3_DOWNBEAT -> IntroKind.RHYTHM_DOWNBEAT
+        in SkillGraph.m3Nodes.map { it.id } ->
+            when (SkillGraph.rhythmModeFor(skillId)) {
+                RhythmMode.PRODUCTION -> IntroKind.RHYTHM_TAP
+                RhythmMode.RECOGNITION -> IntroKind.RHYTHM_CHOICE
+            }
         else -> IntroKind.M2
     }
 
